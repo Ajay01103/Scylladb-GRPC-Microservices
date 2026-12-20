@@ -292,6 +292,53 @@ func (s *WorkspaceServer) RejectInvitation(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&emptypb.Empty{}), nil
 }
 
+// CheckAccess returns the user's role in a workspace (internal RPC).
+// role is WORKSPACE_ROLE_UNSPECIFIED when the user is not a member.
+func (s *WorkspaceServer) CheckAccess(ctx context.Context, req *connect.Request[pb.CheckAccessRequest]) (*connect.Response[pb.CheckAccessResponse], error) {
+	if req.Msg.GetWorkspaceId() == "" || req.Msg.GetUserId() == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workspace_id and user_id are required"))
+	}
+	workspaceID, err := uuid.Parse(req.Msg.GetWorkspaceId())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	userID, err := uuid.Parse(req.Msg.GetUserId())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	role, err := s.svc.CheckAccess(ctx, workspaceID, userID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&pb.CheckAccessResponse{
+		Allowed: role != "",
+		Role:    authz.StringToProtoRole(role),
+	}), nil
+}
+
+// ListMemberships lists all workspaces a user belongs to (internal RPC).
+func (s *WorkspaceServer) ListMemberships(ctx context.Context, req *connect.Request[pb.ListMembershipsRequest]) (*connect.Response[pb.ListMembershipsResponse], error) {
+	if req.Msg.GetUserId() == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("user_id is required"))
+	}
+	userID, err := uuid.Parse(req.Msg.GetUserId())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	memberships, err := s.svc.ListMemberships(ctx, userID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	out := make([]*pb.Membership, 0, len(memberships))
+	for _, m := range memberships {
+		out = append(out, &pb.Membership{
+			WorkspaceId: m.WorkspaceID,
+			Role:        authz.StringToProtoRole(m.Role),
+		})
+	}
+	return connect.NewResponse(&pb.ListMembershipsResponse{Memberships: out}), nil
+}
+
 // CheckPermission checks if a user has a specific permission (internal RPC)
 func (s *WorkspaceServer) CheckPermission(ctx context.Context, req *connect.Request[pb.CheckPermissionRequest]) (*connect.Response[pb.CheckPermissionResponse], error) {
 	if req.Msg.GetUserId() == "" || req.Msg.GetWorkspaceId() == "" || req.Msg.GetPermission() == "" {

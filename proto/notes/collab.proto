@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package collab.v1;
+
+option go_package = "github.com/Ajay01103/go-notion/notes/gen/pb;pb";
+
+// Cursor-based log sync protocol. Yjs updates are opaque bytes (v1 encoding),
+// merged and applied by the browser/doc-worker only.
+
+enum CollabRole {
+  COLLAB_ROLE_UNSPECIFIED = 0;
+  COLLAB_ROLE_VIEWER = 1;
+  COLLAB_ROLE_COMMENTER = 2;
+  COLLAB_ROLE_EDITOR = 3;
+}
+
+message ClientFrame {
+  oneof body {
+    Hello hello = 1;
+    Push push = 2;            // editors only (enforced by server)
+    Awareness awareness = 3;
+    Ping ping = 4;
+  }
+}
+
+message Hello {
+  uint32 protocol_version = 1;
+  int64 cursor = 2;           // highest seq the client has applied (0 = none)
+  int64 snapshot_seq = 3;     // base snapshot the client holds
+  uint64 awareness_client_id = 4;
+}
+
+message Push {
+  uint64 batch_id = 1;
+  repeated bytes updates = 2; // each <= max_update_bytes
+}
+
+message Awareness {
+  bytes payload = 1;          // y-protocols encoded awareness update
+}
+
+message Ping {}
+
+message ServerFrame {
+  oneof body {
+    Welcome welcome = 1;
+    Updates updates = 2;      // catch-up chunks AND live fan-out
+    CaughtUp caught_up = 3;
+    Ack ack = 4;
+    AwarenessRelay awareness = 5;
+    PeerLeft peer_left = 6;
+    Error error = 7;
+  }
+}
+
+message Welcome {
+  CollabRole role = 1;
+  int64 head_seq = 2;
+  Snapshot snapshot = 3;
+  string server_user_id = 4;
+}
+
+message Snapshot {
+  int64 snapshot_seq = 1;
+  bytes data = 2;
+  string s3_url = 3;
+}
+
+message Updates {
+  repeated Logged items = 1;
+}
+
+message Logged {
+  int64 seq = 1;
+  bytes data = 2;
+  string user_id = 3;
+}
+
+message CaughtUp {
+  int64 head_seq = 1;
+}
+
+message Ack {
+  uint64 batch_id = 1;
+  int64 durable_seq = 2;
+}
+
+message AwarenessRelay {
+  string user_id = 1;
+  uint64 client_id = 2;
+  bytes payload = 3;
+}
+
+message PeerLeft {
+  string user_id = 1;
+  uint64 client_id = 2;
+}
+
+message Error {
+  string code = 1;            // UPDATE_TOO_LARGE, FORBIDDEN, RESYNC, RATE_LIMITED, UPGRADE_REQUIRED
+  string message = 2;
+  bool fatal = 3;
+}

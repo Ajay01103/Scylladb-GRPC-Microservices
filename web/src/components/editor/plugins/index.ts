@@ -24,29 +24,18 @@ import { toast } from "sonner"
 import { PollPlugin } from "./poll"
 import { StickyNotePlugin } from "./sticky-notes"
 import { getNoteAssetContext } from "@/modules/notes/api/note-asset-context"
-import { uploadNoteAssetAction } from "@/actions/note-assets"
+import { uploadNoteAsset } from "@/modules/notes/lib/assets"
 import { AssetImageRenderer } from "../asset-image-renderer"
+import { AssetFileRenderer, AssetVideoRenderer } from "../asset-file-renderer"
 
 import "katex/dist/katex.min.css"
 
 async function uploadToS3(file: File) {
-  const { noteId, workspaceId } = getNoteAssetContext()
-  if (!noteId || !workspaceId) {
-    throw new Error("No note or workspace selected")
+  const { noteId } = getNoteAssetContext()
+  if (!noteId) {
+    throw new Error("No note selected")
   }
-
-  const formData = new FormData()
-  formData.append("file", file)
-  formData.append("noteId", noteId)
-  formData.append("workspaceId", workspaceId)
-  formData.append("assetId", crypto.randomUUID())
-
-  const res = await uploadNoteAssetAction(formData)
-  if (!res.success) {
-    throw new Error(res.error || "Upload failed")
-  }
-
-  return res
+  return uploadNoteAsset(file, noteId)
 }
 
 const YImage = Image.extend({
@@ -60,12 +49,11 @@ const YImage = Image.extend({
       try {
         const result = await uploadToS3(file)
         return {
-          id: result.assetId ?? null,
-          src: result.src ?? URL.createObjectURL(file),
+          id: result.assetId,
+          src: result.src,
           alt: file.name,
           fit: "cover",
-          sizes: { width: file.size, height: file.size },
-          s3Key: result.s3Key ?? null,
+          sizes: { width: 0, height: 0 },
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Image upload failed"
@@ -85,13 +73,18 @@ const YImage = Image.extend({
 export const YOOPTA_PLUGINS = [
   TableOfContents,
   File.extend({
+    elements: {
+      file: {
+        render: AssetFileRenderer,
+      },
+    },
     options: {
       upload: async (file: File) => {
         try {
           const result = await uploadToS3(file)
           return {
-            id: result.assetId ?? file.name,
-            src: result.src ?? URL.createObjectURL(file),
+            id: result.assetId,
+            src: result.src,
             name: file.name,
             size: file.size,
             format: file.name.split(".").pop(),
@@ -135,13 +128,18 @@ export const YOOPTA_PLUGINS = [
   Emoji,
   YImage,
   Video.extend({
+    elements: {
+      video: {
+        render: AssetVideoRenderer,
+      },
+    },
     options: {
       upload: async (file: File) => {
         try {
           const result = await uploadToS3(file)
           return {
-            id: result.assetId ?? file.name,
-            src: result.src ?? URL.createObjectURL(file),
+            id: result.assetId,
+            src: result.src,
             name: file.name,
             size: file.size,
             format: file.name.split(".").pop(),

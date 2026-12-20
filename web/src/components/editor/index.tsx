@@ -12,12 +12,18 @@ import YooptaEditor, {
 import { SelectionBox } from "@yoopta/ui/selection-box"
 import { BlockDndContext, SortableBlock } from "@yoopta/ui/block-dnd"
 import { withMentions } from "@yoopta/mention"
-// @ts-expect-error — MentionDropdown types not exported
 import { MentionDropdown } from "@yoopta/themes-shadcn/mention"
-// @ts-expect-error — EmojiDropdown types not exported
 import { EmojiDropdown } from "@yoopta/themes-shadcn/emoji"
-import { applyTheme } from "@yoopta/themes-shadcn"
+import { applyTheme } from "./yoopta-theme"
 import { withEmoji } from "@yoopta/emoji"
+import {
+  RemoteCursors,
+  withCollaboration,
+  type CollaborationProvider,
+  type CollaborationRole,
+  type CollaborationUser,
+} from "@notes/editor-collab"
+import type * as Y from "yjs"
 
 import { PollUserProvider, YOOPTA_PLUGINS } from "./plugins"
 import { YOOPTA_MARKS } from "./marks"
@@ -33,21 +39,25 @@ const THEMED_PLUGINS = applyTheme(YOOPTA_PLUGINS) as unknown as YooptaPlugin<
 
 const EDITOR_STYLES = { width: "100%", paddingBottom: 100 }
 
+export type EditorCollaboration = {
+  doc: Y.Doc
+  provider: CollaborationProvider
+  user: CollaborationUser
+  role: CollaborationRole
+  readOnly?: boolean
+}
+
 export type FullSetupEditorProps = {
   /** Called on every content change with the full Yoopta block map. */
   onChange?: (value: YooptaContentValue) => void
-  /**
-   * Ref that receives the live YooEditor instance on mount.
-   * NoteView uses this to call editor.setEditorValue() when remote updates arrive.
-   */
+  /** Ref that receives the live YooEditor instance on mount. */
   editorRef?: React.RefObject<YooEditor | null>
-  /**
-   * Callback fired once the editor instance is ready (after the container div mounts).
-   * More reliable than editorRef for running logic that depends on the editor being ready.
-   */
+  /** Callback fired once the editor instance is ready (after container mounts). */
   onEditorReady?: (editor: YooEditor | null) => void
   /** Optional ref to the container div (forwarded to SelectionBox). */
   containerBoxRef?: React.RefObject<HTMLDivElement>
+  /** CRDT collaboration config (LocalFirstProvider + shared Y.Doc). */
+  collaboration?: EditorCollaboration
 }
 
 export function FullSetupEditor({
@@ -55,30 +65,38 @@ export function FullSetupEditor({
   editorRef,
   onEditorReady,
   containerBoxRef: externalRef,
+  collaboration,
 }: FullSetupEditorProps) {
   const internalRef = useRef<HTMLDivElement>(null)
 
-  const editor = useMemo(
-    () =>
-      withEmoji(withMentions(createYooptaEditor({ plugins: THEMED_PLUGINS, marks: YOOPTA_MARKS }))),
-    [],
-  )
+  const editor = useMemo(() => {
+    const base = withEmoji(
+      withMentions(createYooptaEditor({ plugins: THEMED_PLUGINS, marks: YOOPTA_MARKS })),
+    )
+    if (!collaboration) return base
+    return withCollaboration(base, {
+      roomId: collaboration.doc.guid,
+      document: collaboration.doc,
+      provider: collaboration.provider,
+      user: collaboration.user,
+      role: collaboration.role,
+      readOnly: collaboration.readOnly,
+      // The provider is already hydrated locally and must stay usable offline:
+      // connect explicitly after the editor is ready (never auto-connect here).
+      connect: false,
+    })
+  }, [collaboration])
 
   // Forward the editor instance to the caller via ref and callback after mount.
   const setContainerRef = useCallback(
     (node: HTMLDivElement | null) => {
-      // Always write both the internal ref and the external ref if provided.
       ;(internalRef as React.MutableRefObject<HTMLDivElement | null>).current = node
       if (externalRef) {
         ;(externalRef as React.MutableRefObject<HTMLDivElement | null>).current = node
       }
-
-      // Always update editorRef regardless of node presence.
       if (editorRef) {
         ;(editorRef as React.MutableRefObject<YooEditor | null>).current = node ? editor : null
       }
-
-      // Fire the ready callback — this is the reliable signal.
       onEditorReady?.(node ? editor : null)
     },
     [editor, editorRef, externalRef, onEditorReady],
@@ -95,19 +113,7 @@ export function FullSetupEditor({
 
   return (
     <PollUserProvider>
-      {/*
-       * .yoopta-theme-scope scopes HSL CSS variables for @yoopta/themes-shadcn.
-       * The rest of the app defines variables as hex; Yoopta expects bare HSL
-       * triplets (e.g. hsl(var(--background))). This wrapper keeps the fix
-       * contained so nothing outside the editor is affected.
-       *
-       * overflow-visible ensures descenders on large Yoopta headings (g, y, p…)
-       * are not clipped by a containing element with overflow:hidden.
-       */}
-      <div
-        ref={setContainerRef}
-        className="yoopta-theme-scope w-full max-w-4xl mx-auto overflow-visible"
-      >
+      <div ref={setContainerRef} className="yoopta-theme-scope w-full max-w-4xl mx-auto overflow-visible">
         <BlockDndContext editor={editor}>
           <YooptaEditor
             editor={editor}
@@ -122,6 +128,7 @@ export function FullSetupEditor({
             <SelectionBox selectionBoxElement={internalRef} />
             <MentionDropdown />
             <EmojiDropdown />
+            <RemoteCursors />
           </YooptaEditor>
         </BlockDndContext>
       </div>

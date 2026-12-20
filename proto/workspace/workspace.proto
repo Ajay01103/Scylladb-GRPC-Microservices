@@ -142,6 +142,31 @@ message CheckPermissionResponse {
   WorkspaceRole role    = 2;
 }
 
+// Authoritative workspace access check used by other services (notes/collab).
+// Other services must never read workspace_ks tables directly.
+message CheckAccessRequest {
+  string workspace_id = 1;
+  string user_id      = 2;
+}
+
+message CheckAccessResponse {
+  bool          allowed = 1;
+  WorkspaceRole role    = 2;
+}
+
+message Membership {
+  string        workspace_id = 1;
+  WorkspaceRole role         = 2;
+}
+
+message ListMembershipsRequest {
+  string user_id = 1;
+}
+
+message ListMembershipsResponse {
+  repeated Membership memberships = 1;
+}
+
 // ─── Service ──────────────────────────────────────────────
 
 service WorkspaceService {
@@ -164,4 +189,6 @@ service WorkspaceService {
 
   // Internal — called by other services (pages, docs, etc.)
   rpc CheckPermission    (CheckPermissionRequest)    returns (CheckPermissionResponse);
+  rpc CheckAccess        (CheckAccessRequest)        returns (CheckAccessResponse);
+  rpc ListMemberships    (ListMembershipsRequest)    returns (ListMembershipsResponse);
 }

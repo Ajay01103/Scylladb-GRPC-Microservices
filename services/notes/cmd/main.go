@@ -2,14 +2,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -19,7 +16,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gocql/gocql"
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
@@ -29,66 +25,27 @@ import (
 	notesconfig "github.com/Ajay01103/go-notion/notes/config"
 	"github.com/Ajay01103/go-notion/notes/db"
 	"github.com/Ajay01103/go-notion/notes/gen/pb/pbconnect"
-	"github.com/Ajay01103/go-notion/notes/internal/realtime"
+	"github.com/Ajay01103/go-notion/notes/internal/assets"
+	"github.com/Ajay01103/go-notion/notes/internal/authz"
+	"github.com/Ajay01103/go-notion/notes/internal/collab"
+	"github.com/Ajay01103/go-notion/notes/internal/collab/store"
+	"github.com/Ajay01103/go-notion/notes/internal/notes"
 	s3svc "github.com/Ajay01103/go-notion/notes/internal/s3"
-	"github.com/Ajay01103/go-notion/notes/internal/service"
+	"github.com/Ajay01103/go-notion/notes/internal/tickets"
 	"github.com/Ajay01103/go-notion/notes/server"
 	"github.com/Ajay01103/go-notion/pkg/interceptor"
 	"github.com/Ajay01103/go-notion/pkg/jwks"
 	pkglogger "github.com/Ajay01103/go-notion/pkg/logger"
+	"github.com/Ajay01103/go-notion/pkg/redisclient"
 	"github.com/Ajay01103/go-notion/pkg/token"
+	workspaceconnect "github.com/Ajay01103/go-notion/workspace/gen/pb/pbconnect"
 )
-
-// ── Per-user ticket rate limiter ─────────────────────────────────────────────
-// Allows at most wsTicketRateLimit requests per wsTicketRateWindow per userID.
-// In-memory sliding-window: cheap, effective for a single instance. For a
-// multi-instance deployment, swap this out for a Redis token bucket.
-
-const (
-	wsTicketRateLimit  = 10
-	wsTicketRateWindow = time.Minute
-)
-
-type ticketRateLimiter struct {
-	mu      sync.Mutex
-	buckets map[uuid.UUID][]time.Time
-}
-
-func newTicketRateLimiter() *ticketRateLimiter {
-	return &ticketRateLimiter{buckets: make(map[uuid.UUID][]time.Time)}
-}
-
-// allow returns true if the request should proceed, false if it is rate-limited.
-func (r *ticketRateLimiter) allow(userID uuid.UUID) bool {
-	now := time.Now()
-	cutoff := now.Add(-wsTicketRateWindow)
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	// Evict timestamps outside the current window.
-	ts := r.buckets[userID]
-	keep := ts[:0]
-	for _, t := range ts {
-		if t.After(cutoff) {
-			keep = append(keep, t)
-		}
-	}
-
-	if len(keep) >= wsTicketRateLimit {
-		r.buckets[userID] = keep
-		return false
-	}
-
-	r.buckets[userID] = append(keep, now)
-	return true
-}
 
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Connect-Protocol-Version, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Connect-Protocol-Version, Authorization, Connect-Timeout-Ms")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -142,6 +99,12 @@ func run() error {
 		logger.Info("database migrations applied successfully")
 	}
 
+	rdb, err := redisclient.NewClientFromURL(cfg.RedisURL)
+	if err != nil {
+		return fmt.Errorf("create redis client: %w", err)
+	}
+	defer rdb.Close()
+
 	jwksStore := jwks.NewScyllaStore(session)
 	jwksCtx, jwksCancel := context.WithCancel(context.Background())
 	defer jwksCancel()
@@ -174,10 +137,40 @@ func run() error {
 	})
 	s3Presigner := s3svc.New(s3client, cfg.S3Bucket)
 
-	notesSvc := service.New(session, logger, s3Presigner)
-	notesServer := server.New(notesSvc)
-	notesHub := realtime.NewHub(notesSvc, logger)
-	ticketLimiter := newTicketRateLimiter()
+	// Authz goes through workspace-svc gRPC; notes never reads workspace_ks.
+	// Internal RPCs carry a shared service token because there is no end-user
+	// bearer token on the WebSocket/worker paths.
+	internalAuth := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			req.Header().Set("X-Internal-Token", cfg.InternalRPCToken)
+			return next(ctx, req)
+		}
+	})
+	workspaceClient := workspaceconnect.NewWorkspaceServiceClient(http.DefaultClient, workspaceRPCURL(), connect.WithGRPC(), connect.WithInterceptors(internalAuth))
+	authzSvc := authz.New(workspaceClient)
+
+	notesSvc := notes.New(session, logger, authzSvc, rdb)
+	assetsSvc := assets.New(session, logger, notesSvc, s3Presigner)
+	ticketStore := tickets.New(rdb)
+
+	// collab-svc: sequenced relay + durable log, no Yjs parsing in Go.
+	restoreCtx, restoreCancel := context.WithCancel(context.Background())
+	defer restoreCancel()
+	collabCfg := collab.Config{
+		NodeID:             cfg.NodeID,
+		MaxFrameBytes:      cfg.MaxFrameBytes,
+		MaxUpdateBytes:     cfg.MaxUpdateBytes,
+		MaxConnsPerUserDoc: 8,
+		AllowedOrigins:     cfg.AllowedOrigins(),
+		IdleTimeout:        30 * time.Second,
+		LeaseTTL:           15 * time.Second,
+	}
+	collabStore := store.New(session)
+	collabManager := collab.NewManager(collabCfg, logger, collabStore, notesSvc, authzSvc, ticketStore, rdb)
+	collabManager.StartRestoreSubscriber(restoreCtx)
+	collabServer := collab.NewServer(collabCfg, collabManager, ticketStore, notesSvc, authzSvc, logger)
+
+	notesServer := server.New(notesSvc, assetsSvc, ticketStore, cfg.CollabWSURL)
 
 	loggingInterceptor := interceptor.NewLoggingInterceptor(logger)
 	authClient := authpbconnect.NewAuthServiceClient(http.DefaultClient, authRPCURL(), connect.WithGRPC())
@@ -194,81 +187,15 @@ func run() error {
 	authInterceptor := interceptor.NewAuthInterceptorWithRevocation(jwksVerifier, revocationChecker)
 
 	mux := http.NewServeMux()
-
 	path, handler := pbconnect.NewNotesServiceHandler(
 		notesServer,
 		connect.WithInterceptors(authInterceptor, loggingInterceptor),
 	)
 	mux.Handle(path, corsMiddleware(handler))
 
-	// WS ticket exchange: browser fetches a short-lived ticket via REST then
-	// passes it as a query param when upgrading, since WebSocket connections
-	// cannot send custom Authorization headers.
-	wsTicketHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		userID, err := authenticateHTTP(r, jwksVerifier, revocationChecker)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-
-		// Bug-3 fix (availability): per-user sliding-window rate limit.
-		// Prevents a valid-JWT holder from flooding ScyllaDB with Paxos writes.
-		if !ticketLimiter.allow(userID) {
-			logger.Warn("ws ticket rate limit exceeded", zap.String("user_id", userID.String()))
-			w.Header().Set("Retry-After", "60")
-			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
-			return
-		}
-
-		ticket, err := notesSvc.IssueWSTicket(r.Context(), userID)
-		if err != nil {
-			logger.Error("failed to issue websocket ticket", zap.Error(err), zap.String("user_id", userID.String()))
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]string{"ticket": ticket}); err != nil {
-			logger.Error("failed to encode websocket ticket response", zap.Error(err))
-		}
-	})
-	mux.Handle("POST /ws/ticket", corsMiddleware(wsTicketHandler))
-	mux.Handle("OPTIONS /ws/ticket", corsMiddleware(wsTicketHandler))
-
-	mux.HandleFunc("GET /ws/notes/{noteId}", func(w http.ResponseWriter, r *http.Request) {
-		noteID, err := uuid.Parse(r.PathValue("noteId"))
-		if err != nil {
-			http.Error(w, "invalid note id", http.StatusBadRequest)
-			return
-		}
-
-		ticket := r.URL.Query().Get("ticket")
-		userID, err := notesSvc.RedeemWSTicket(r.Context(), ticket)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-
-		// Bug-3 fix (security): verify the authenticated user can actually access
-		// this note. Without this check any user with a valid ticket could connect
-		// to an arbitrary noteId they don't own by supplying a foreign UUID in the
-		// URL — the ticket only proves identity, not note-level authorisation.
-		ok, err := notesSvc.CanAccessNote(r.Context(), noteID, userID)
-		if err != nil {
-			logger.Error("access check failed during ws upgrade",
-				zap.Error(err),
-				zap.String("note_id", noteID.String()),
-				zap.String("user_id", userID.String()),
-			)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-		if !ok {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-
-		notesHub.HandleNoteWS(w, r, userID)
+	// Collaboration WebSocket endpoint: /collab/v1/{docId}?ticket=...
+	mux.HandleFunc("GET /collab/v1/{docId}", func(w http.ResponseWriter, r *http.Request) {
+		collabServer.HandleWS(w, r, r.PathValue("docId"))
 	})
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
@@ -298,18 +225,16 @@ func run() error {
 	case <-quit:
 	}
 
-	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// Bug-3 option C: flush all active rooms before the HTTP server closes.
-	// This covers the window between SIGTERM and process exit where the
-	// debounce timer may not have fired for the last edits in each room.
-	notesHub.Shutdown(ctx)
+	// Drain all rooms: writers finish, leases are released, sockets close.
+	restoreCancel()
+	collabManager.Shutdown(ctx)
 
 	if err := srv.Shutdown(ctx); err != nil {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
-
 	return nil
 }
 
@@ -320,32 +245,9 @@ func authRPCURL() string {
 	return "http://localhost:50051"
 }
 
-func authenticateHTTP(r *http.Request, verifier *jwks.Verifier, revocationChecker interceptor.TokenRevocationChecker) (uuid.UUID, error) {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		return uuid.Nil, errors.New("authorization token is not provided")
+func workspaceRPCURL() string {
+	if value := os.Getenv("WORKSPACE_RPC_URL"); value != "" {
+		return value
 	}
-
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		return uuid.Nil, errors.New("invalid authorization token format")
-	}
-
-	tokenStr := strings.TrimSpace(authHeader[len(bearerPrefix):])
-	if tokenStr == "" {
-		return uuid.Nil, errors.New("authorization token is empty")
-	}
-
-	claims, err := verifier.Verify(r.Context(), tokenStr)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	if claims == nil || claims.Subject == "" {
-		return uuid.Nil, errors.New("token subject is missing")
-	}
-	if err := revocationChecker.ValidateAccessToken(r.Context(), tokenStr); err != nil {
-		return uuid.Nil, err
-	}
-
-	return uuid.Parse(claims.Subject)
+	return "http://localhost:9091"
 }

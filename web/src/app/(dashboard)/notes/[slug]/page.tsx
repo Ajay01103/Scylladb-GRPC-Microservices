@@ -3,8 +3,9 @@ import { dehydrate, HydrationBoundary } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 
 import { getQueryClient } from "@/lib/get-query-client"
-import { prefetchNoteBySlug } from "@/modules/notes/api/notes-server-queries"
+import { prefetchNote } from "@/modules/notes/api/notes-server-queries"
 import { NoteView } from "@/modules/notes/components/note-view"
+import { parseNoteId } from "@/modules/notes/lib/note-route"
 
 type NotePageProps = {
   params: Promise<{ slug: string }>
@@ -12,8 +13,9 @@ type NotePageProps = {
 
 export default async function NotePage({ params }: NotePageProps) {
   const { slug } = await params
+  const noteId = parseNoteId(slug)
   const queryClient = getQueryClient()
-  await prefetchNoteBySlug(queryClient, slug)
+  await prefetchNote(queryClient, noteId)
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
@@ -27,7 +29,7 @@ export default async function NotePage({ params }: NotePageProps) {
           </div>
         }
       >
-        <NoteView slug={slug} />
+        <NoteView noteId={noteId} />
       </Suspense>
     </HydrationBoundary>
   )

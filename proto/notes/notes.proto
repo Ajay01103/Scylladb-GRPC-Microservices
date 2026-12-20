@@ -1,11 +1,13 @@
 syntax = "proto3";
 
-package notes;
+package notes.v1;
 
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/Ajay01103/go-notion/notes/gen/pb;pb";
+
+// ── Core metadata ────────────────────────────────────────────────────────────
 
 message Note {
   string id = 1;
@@ -15,108 +17,219 @@ message Note {
   bool is_private = 5;
   google.protobuf.Timestamp created_at = 6;
   google.protobuf.Timestamp updated_at = 7;
+
+  // v2 metadata (per-field LWW with meta_version)
+  string parent_id = 8;
+  string icon = 9;
+  string cover_asset_id = 10;
+  string sort_key = 11;
+  google.protobuf.Timestamp archived_at = 12;
+  string doc_kind = 13;        // 'note' | 'canvas'
+  string engine = 14;          // 'legacy_json' | 'yjs'
+  int64 meta_version = 15;
+  string my_role = 16;         // viewer | commenter | editor
+  string last_edited_by = 17;
+  bool doc_seeded = 18;        // true once the Yjs log has at least one durable update
 }
 
 message CreateNoteRequest {
   string workspace_id = 1;
   string title = 2;
   bool is_private = 3;
+  string id = 4;               // optional client-supplied UUID (UUIDv7) for idempotent offline create
+  string parent_id = 5;
+  string icon = 6;
+  string sort_key = 7;
+  string doc_kind = 8;
 }
 
 message GetNoteRequest {
   string note_id = 1;
 }
 
-message ListWorkspaceNotesRequest {
+message ListNotesRequest {
   string workspace_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+  int64 since_version = 4;     // delta sync: only notes with meta_version > since_version
+  bool include_archived = 5;
 }
 
-message ListWorkspaceNotesResponse {
+message ListNotesResponse {
   repeated Note notes = 1;
+  string next_page_token = 2;
+  int64 latest_version = 3;
 }
 
-message AppendNoteUpdateRequest {
+message UpdateNoteRequest {
   string note_id = 1;
-  bytes data = 2;
+  optional string title = 2;
+  optional string icon = 3;
+  optional string cover_asset_id = 4;
+  optional string parent_id = 5;
+  optional string sort_key = 6;
+  optional bool is_private = 7;
+  optional int64 expected_meta_version = 8;
 }
 
-// ── Asset (file upload) RPCs ────────────────────────────────────────────────
-//
-// Flow:
-//   1. Browser calls GenerateAssetUploadUrl with (note_id, name, mime_type,
-//      size_bytes) → server checks note access, mints a presigned PUT URL,
-//      and returns the URL + the asset_id + the future s3_key.
-//   2. Browser PUTs the raw bytes DIRECTLY to RustFS using the presigned URL
-//      (does NOT proxy through the Next.js server — saves bandwidth and CPU).
-//   3. Browser calls RegisterNoteAsset with (asset_id, note_id, ...) to
-//      persist the metadata in ScyllaDB. Idempotent: re-registering an
-//      existing asset_id is a no-op (so retries are safe).
-//   4. To display the asset, browser calls GetAssetDownloadUrl(asset_id) →
-//      returns a short-lived presigned GET URL (default TTL 1 hour).
-//
-// Bucket stays private. No public S3 access required.
+message ArchiveNoteRequest {
+  string note_id = 1;
+}
 
-message GenerateAssetUploadUrlRequest {
+message RestoreNoteRequest {
+  string note_id = 1;
+}
+
+message DeleteNotePermanentlyRequest {
+  string note_id = 1;
+}
+
+message NoteEvent {
+  string type = 1;             // created | updated | archived | restored | deleted
+  string note_id = 2;
+  Note note = 3;
+  int64 version = 4;
+}
+
+message WatchWorkspaceRequest {
+  string workspace_id = 1;
+  int64 since_version = 2;     // replay notes changed since this version on connect (optional)
+}
+
+// ── Migration (legacy JSON → Yjs) ────────────────────────────────────────────
+
+message ClaimMigrationRequest {
+  string note_id = 1;
+}
+
+message ClaimMigrationResponse {
+  bool claimed = 1;
+  bytes legacy_json = 2;
+  string engine = 3;
+}
+
+message CompleteMigrationRequest {
+  string note_id = 1;
+}
+
+// ── Collaboration entry points ───────────────────────────────────────────────
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_VIEWER = 1;
+  ROLE_COMMENTER = 2;
+  ROLE_EDITOR = 3;
+}
+
+message IssueCollabTicketRequest {
+  string note_id = 1;
+}
+
+message IssueCollabTicketResponse {
+  string ticket = 1;
+  string ws_url = 2;
+  Role role = 3;
+  string doc_id = 4;
+}
+
+// ── Version history ──────────────────────────────────────────────────────────
+
+message NoteVersion {
+  int64 snapshot_seq = 1;
+  google.protobuf.Timestamp created_at = 2;
+  string label = 3;
+  string created_by = 4;
+}
+
+message ListVersionsRequest {
+  string note_id = 1;
+}
+
+message ListVersionsResponse {
+  repeated NoteVersion versions = 1;
+}
+
+message RestoreVersionRequest {
+  string note_id = 1;
+  int64 snapshot_seq = 2;
+}
+
+// ── Assets (client-generated ids, server-generated keys, pending/ready) ─────
+
+message CreateAssetUploadRequest {
   string note_id = 1;
   string name = 2;
   string mime_type = 3;
   int64 size_bytes = 4;
+  string asset_id = 5;         // optional client-generated UUID for offline-first uploads
 }
 
-message PresignedUrlResponse {
+message CreateAssetUploadResponse {
   string asset_id = 1;
   string s3_key = 2;
-  string upload_url = 3;     // presigned PUT (15 min TTL)
-  int64 expires_at_unix = 4; // server time when URL becomes invalid
+  string upload_url = 3;       // presigned PUT bound to content-type + length
+  int64 expires_at_unix = 4;
+  string state = 5;
 }
 
-message RegisterNoteAssetRequest {
+message CompleteAssetUploadRequest {
   string asset_id = 1;
   string note_id = 2;
-  string name = 3;
-  string mime_type = 4;
-  int64 size_bytes = 5;
-  string s3_key = 6;
 }
 
-message RegisterAssetResponse {
+message Asset {
   string asset_id = 1;
-  string s3_key = 2;
+  string note_id = 2;
+  string workspace_id = 3;
+  string name = 4;
+  string mime_type = 5;
+  int64 size_bytes = 6;
+  string state = 7;            // pending | ready | deleted
+  google.protobuf.Timestamp created_at = 8;
+  string created_by = 9;
 }
 
-message GetAssetDownloadUrlRequest {
-  string asset_id = 1;
+message GetAssetUrlsRequest {
+  repeated string asset_ids = 1;
 }
 
-message AssetDownloadUrlResponse {
+message AssetUrl {
   string asset_id = 1;
-  string s3_key = 2;
-  string name = 3;
-  string mime_type = 4;
-  int64 size_bytes = 5;
-  string download_url = 6;  // presigned GET (1 hour TTL)
-  int64 expires_at_unix = 7;
+  string url = 2;
+  int64 expires_at_unix = 3;
+  string name = 4;
+  string mime_type = 5;
+  int64 size_bytes = 6;
+}
+
+message GetAssetUrlsResponse {
+  repeated AssetUrl assets = 1;
 }
 
 service NotesService {
+  // Metadata
   rpc CreateNote(CreateNoteRequest) returns (Note);
   rpc GetNote(GetNoteRequest) returns (Note);
-  rpc ListWorkspaceNotes(ListWorkspaceNotesRequest) returns (ListWorkspaceNotesResponse);
-  rpc AppendNoteUpdate(AppendNoteUpdateRequest) returns (google.protobuf.Empty);
+  rpc ListNotes(ListNotesRequest) returns (ListNotesResponse);
+  rpc UpdateNote(UpdateNoteRequest) returns (Note);
+  rpc ArchiveNote(ArchiveNoteRequest) returns (Note);
+  rpc RestoreNote(RestoreNoteRequest) returns (Note);
+  rpc DeleteNotePermanently(DeleteNotePermanentlyRequest) returns (google.protobuf.Empty);
+  rpc WatchWorkspace(WatchWorkspaceRequest) returns (stream NoteEvent);
 
-  rpc GenerateAssetUploadUrl(GenerateAssetUploadUrlRequest) returns (PresignedUrlResponse);
-  rpc RegisterNoteAsset(RegisterNoteAssetRequest) returns (RegisterAssetResponse);
-  rpc GetAssetDownloadUrl(GetAssetDownloadUrlRequest) returns (AssetDownloadUrlResponse);
+  // Migration
+  rpc ClaimMigration(ClaimMigrationRequest) returns (ClaimMigrationResponse);
+  rpc CompleteMigration(CompleteMigrationRequest) returns (google.protobuf.Empty);
 
-  rpc GetNoteBySlug(GetNoteBySlugRequest) returns (GetNoteBySlugResponse);
+  // Collaboration
+  rpc IssueCollabTicket(IssueCollabTicketRequest) returns (IssueCollabTicketResponse);
+
+  // Version history
+  rpc ListVersions(ListVersionsRequest) returns (ListVersionsResponse);
+  rpc RestoreVersion(RestoreVersionRequest) returns (Note);
+
+  // Assets
+  rpc CreateAssetUpload(CreateAssetUploadRequest) returns (CreateAssetUploadResponse);
+  rpc CompleteAssetUpload(CompleteAssetUploadRequest) returns (Asset);
+  rpc GetAssetUrls(GetAssetUrlsRequest) returns (GetAssetUrlsResponse);
 }
-
-message GetNoteBySlugRequest {
-  string slug = 1;
-}
-
-message GetNoteBySlugResponse {
-  Note note = 1;
-  string workspace_id = 2;
-}
-

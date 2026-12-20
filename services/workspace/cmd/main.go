@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -126,7 +127,11 @@ func run() error {
 	// Create interceptors
 	loggingInterceptor := interceptor.NewLoggingInterceptor(logger)
 	authClient := authpbconnect.NewAuthServiceClient(http.DefaultClient, authRPCURL(), connect.WithGRPC())
-	authInterceptor := interceptor.NewAuthInterceptorWithRevocation(
+	internalToken := os.Getenv("INTERNAL_RPC_TOKEN")
+	if internalToken == "" {
+		internalToken = "dev-internal-token"
+	}
+	baseAuthInterceptor := interceptor.NewAuthInterceptorWithRevocation(
 		jwksVerifier,
 		interceptor.TokenRevocationCheckerFunc(func(ctx context.Context, rawToken string) error {
 			response, err := authClient.ValidateToken(ctx, connect.NewRequest(&authpb.ValidateTokenRequest{AccessToken: rawToken}))
@@ -139,6 +144,19 @@ func run() error {
 			return nil
 		}),
 	)
+	// Notes/collab call CheckAccess + ListMemberships without an end-user token;
+	// allow only those two procedures when the shared internal token matches.
+	authInterceptor := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		authed := baseAuthInterceptor(next)
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			proc := req.Spec().Procedure
+			if (strings.HasSuffix(proc, "/CheckAccess") || strings.HasSuffix(proc, "/ListMemberships")) &&
+				req.Header().Get("X-Internal-Token") == internalToken {
+				return next(ctx, req)
+			}
+			return authed(ctx, req)
+		}
+	})
 
 	// 5. Start Connect RPC server
 	mux := http.NewServeMux()

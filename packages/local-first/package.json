@@ -1,0 +1,15 @@
+{
+  "name": "@notes/local-first",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "peerDependencies": {
+    "@bufbuild/protobuf": "^2.12.0",
+    "@notes/notes-proto": "1.0.0",
+    "@notes/ydoc-schema": "1.0.0",
+    "y-protocols": "^1.0.6",
+    "yjs": "^13.6.0"
+  }
+}

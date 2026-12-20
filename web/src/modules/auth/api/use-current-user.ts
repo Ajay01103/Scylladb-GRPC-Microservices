@@ -18,12 +18,59 @@ export type CurrentUser = {
  */
 export const currentUserKey = ["currentUser"] as const
 
+const CURRENT_USER_CACHE_KEY = "resonance.currentUser";
+
+function readCachedCurrentUser(): CurrentUser | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(CURRENT_USER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CurrentUser>;
+    if (!parsed || typeof parsed.userId !== "string" || typeof parsed.email !== "string") return null;
+    return {
+      userId: parsed.userId,
+      email: parsed.email,
+      name: typeof parsed.name === "string" ? parsed.name : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedCurrentUser(user: CurrentUser | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (user) window.sessionStorage.setItem(CURRENT_USER_CACHE_KEY, JSON.stringify(user));
+    else window.sessionStorage.removeItem(CURRENT_USER_CACHE_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function currentUserOptions() {
   return queryOptions({
     queryKey: currentUserKey,
     // Server action reads the HttpOnly access-token cookie — no token ever
     // reaches client JS. Returns null when the session is absent/invalid.
-    queryFn: (): Promise<CurrentUser | null> => getCurrentUserAction(),
+    queryFn: async (): Promise<CurrentUser | null> => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        const cached = readCachedCurrentUser();
+        if (cached) return cached;
+      }
+      try {
+        const user = await getCurrentUserAction();
+        writeCachedCurrentUser(user);
+        return user;
+      } catch (err) {
+        // Offline reload: keep the last known profile so the note editor can
+        // mount from local state until the network returns.
+        const cached = readCachedCurrentUser();
+        if (cached) return cached;
+        throw err;
+      }
+    },
+    // Must run while offline so the cached profile can unlock local editing.
+    networkMode: "always",
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,

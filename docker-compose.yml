@@ -1,7 +1,7 @@
 services:
   scylladb:
     image: scylladb/scylla:latest
-    container_name: scylladb-dev
+    container_name: go-notion-scylladb
     ports:
       - "9042:9042" # Native protocol (CQL)
       - "9160:9160" # Thrift protocol (legacy)
@@ -33,9 +33,25 @@ services:
     networks:
       - scylladb-network
 
+  redis:
+    image: redis:7-alpine
+    container_name: go-notion-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - scylladb-network
+
   rustfs:
     image: rustfs/rustfs:latest
-    container_name: rustfs-dev
+    container_name: go-notion-rustfs
     ports:
       - "9000:9000" # S3 API endpoint
       - "9001:9001" # RustFS console
@@ -50,7 +66,7 @@ services:
 
   rustfs-init:
     image: amazon/aws-cli:2.17.40
-    container_name: rustfs-init
+    container_name: go-notion-rustfs-init
     depends_on:
       - rustfs
     environment:
@@ -72,12 +88,17 @@ services:
           aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket uploads
           echo "Created bucket uploads"
         fi
+
+        aws --endpoint-url http://rustfs:9000 s3api put-bucket-cors --bucket uploads --cors-configuration '{"CORSRules":[{"AllowedOrigins":["http://localhost:3000"],"AllowedMethods":["GET","PUT","HEAD"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]}'
+        echo "Configured bucket CORS"
     restart: "no"
     networks:
       - scylladb-network
 
 volumes:
   scylladb-data:
+    driver: local
+  redis-data:
     driver: local
   rustfs-data:
     driver: local

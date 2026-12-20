@@ -6,6 +6,7 @@ import "./globals.css"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider } from "@/lib/auth-context"
 import { QueryProvider } from "@/lib/react-query"
+import { OfflineBootstrap } from "@/components/offline-bootstrap"
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -36,6 +37,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         <QueryProvider>
           <AuthProvider>
+            <OfflineBootstrap />
             <TooltipProvider>{children}</TooltipProvider>
           </AuthProvider>
           <Toaster position="bottom-right" richColors />

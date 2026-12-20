@@ -70,6 +70,12 @@ const (
 	// WorkspaceServiceCheckPermissionProcedure is the fully-qualified name of the WorkspaceService's
 	// CheckPermission RPC.
 	WorkspaceServiceCheckPermissionProcedure = "/workspace.WorkspaceService/CheckPermission"
+	// WorkspaceServiceCheckAccessProcedure is the fully-qualified name of the WorkspaceService's
+	// CheckAccess RPC.
+	WorkspaceServiceCheckAccessProcedure = "/workspace.WorkspaceService/CheckAccess"
+	// WorkspaceServiceListMembershipsProcedure is the fully-qualified name of the WorkspaceService's
+	// ListMemberships RPC.
+	WorkspaceServiceListMembershipsProcedure = "/workspace.WorkspaceService/ListMemberships"
 )
 
 // WorkspaceServiceClient is a client for the workspace.WorkspaceService service.
@@ -90,6 +96,8 @@ type WorkspaceServiceClient interface {
 	RejectInvitation(context.Context, *connect.Request[pb.RejectInvitationRequest]) (*connect.Response[emptypb.Empty], error)
 	// Internal — called by other services (pages, docs, etc.)
 	CheckPermission(context.Context, *connect.Request[pb.CheckPermissionRequest]) (*connect.Response[pb.CheckPermissionResponse], error)
+	CheckAccess(context.Context, *connect.Request[pb.CheckAccessRequest]) (*connect.Response[pb.CheckAccessResponse], error)
+	ListMemberships(context.Context, *connect.Request[pb.ListMembershipsRequest]) (*connect.Response[pb.ListMembershipsResponse], error)
 }
 
 // NewWorkspaceServiceClient constructs a client for the workspace.WorkspaceService service. By
@@ -175,6 +183,18 @@ func NewWorkspaceServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(workspaceServiceMethods.ByName("CheckPermission")),
 			connect.WithClientOptions(opts...),
 		),
+		checkAccess: connect.NewClient[pb.CheckAccessRequest, pb.CheckAccessResponse](
+			httpClient,
+			baseURL+WorkspaceServiceCheckAccessProcedure,
+			connect.WithSchema(workspaceServiceMethods.ByName("CheckAccess")),
+			connect.WithClientOptions(opts...),
+		),
+		listMemberships: connect.NewClient[pb.ListMembershipsRequest, pb.ListMembershipsResponse](
+			httpClient,
+			baseURL+WorkspaceServiceListMembershipsProcedure,
+			connect.WithSchema(workspaceServiceMethods.ByName("ListMemberships")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -192,6 +212,8 @@ type workspaceServiceClient struct {
 	acceptInvitation *connect.Client[pb.AcceptInvitationRequest, pb.AcceptInvitationResponse]
 	rejectInvitation *connect.Client[pb.RejectInvitationRequest, emptypb.Empty]
 	checkPermission  *connect.Client[pb.CheckPermissionRequest, pb.CheckPermissionResponse]
+	checkAccess      *connect.Client[pb.CheckAccessRequest, pb.CheckAccessResponse]
+	listMemberships  *connect.Client[pb.ListMembershipsRequest, pb.ListMembershipsResponse]
 }
 
 // CreateWorkspace calls workspace.WorkspaceService.CreateWorkspace.
@@ -254,6 +276,16 @@ func (c *workspaceServiceClient) CheckPermission(ctx context.Context, req *conne
 	return c.checkPermission.CallUnary(ctx, req)
 }
 
+// CheckAccess calls workspace.WorkspaceService.CheckAccess.
+func (c *workspaceServiceClient) CheckAccess(ctx context.Context, req *connect.Request[pb.CheckAccessRequest]) (*connect.Response[pb.CheckAccessResponse], error) {
+	return c.checkAccess.CallUnary(ctx, req)
+}
+
+// ListMemberships calls workspace.WorkspaceService.ListMemberships.
+func (c *workspaceServiceClient) ListMemberships(ctx context.Context, req *connect.Request[pb.ListMembershipsRequest]) (*connect.Response[pb.ListMembershipsResponse], error) {
+	return c.listMemberships.CallUnary(ctx, req)
+}
+
 // WorkspaceServiceHandler is an implementation of the workspace.WorkspaceService service.
 type WorkspaceServiceHandler interface {
 	// Workspace CRUD
@@ -272,6 +304,8 @@ type WorkspaceServiceHandler interface {
 	RejectInvitation(context.Context, *connect.Request[pb.RejectInvitationRequest]) (*connect.Response[emptypb.Empty], error)
 	// Internal — called by other services (pages, docs, etc.)
 	CheckPermission(context.Context, *connect.Request[pb.CheckPermissionRequest]) (*connect.Response[pb.CheckPermissionResponse], error)
+	CheckAccess(context.Context, *connect.Request[pb.CheckAccessRequest]) (*connect.Response[pb.CheckAccessResponse], error)
+	ListMemberships(context.Context, *connect.Request[pb.ListMembershipsRequest]) (*connect.Response[pb.ListMembershipsResponse], error)
 }
 
 // NewWorkspaceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -353,6 +387,18 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 		connect.WithSchema(workspaceServiceMethods.ByName("CheckPermission")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workspaceServiceCheckAccessHandler := connect.NewUnaryHandler(
+		WorkspaceServiceCheckAccessProcedure,
+		svc.CheckAccess,
+		connect.WithSchema(workspaceServiceMethods.ByName("CheckAccess")),
+		connect.WithHandlerOptions(opts...),
+	)
+	workspaceServiceListMembershipsHandler := connect.NewUnaryHandler(
+		WorkspaceServiceListMembershipsProcedure,
+		svc.ListMemberships,
+		connect.WithSchema(workspaceServiceMethods.ByName("ListMemberships")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/workspace.WorkspaceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WorkspaceServiceCreateWorkspaceProcedure:
@@ -379,6 +425,10 @@ func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.Han
 			workspaceServiceRejectInvitationHandler.ServeHTTP(w, r)
 		case WorkspaceServiceCheckPermissionProcedure:
 			workspaceServiceCheckPermissionHandler.ServeHTTP(w, r)
+		case WorkspaceServiceCheckAccessProcedure:
+			workspaceServiceCheckAccessHandler.ServeHTTP(w, r)
+		case WorkspaceServiceListMembershipsProcedure:
+			workspaceServiceListMembershipsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -434,4 +484,12 @@ func (UnimplementedWorkspaceServiceHandler) RejectInvitation(context.Context, *c
 
 func (UnimplementedWorkspaceServiceHandler) CheckPermission(context.Context, *connect.Request[pb.CheckPermissionRequest]) (*connect.Response[pb.CheckPermissionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("workspace.WorkspaceService.CheckPermission is not implemented"))
+}
+
+func (UnimplementedWorkspaceServiceHandler) CheckAccess(context.Context, *connect.Request[pb.CheckAccessRequest]) (*connect.Response[pb.CheckAccessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("workspace.WorkspaceService.CheckAccess is not implemented"))
+}
+
+func (UnimplementedWorkspaceServiceHandler) ListMemberships(context.Context, *connect.Request[pb.ListMembershipsRequest]) (*connect.Response[pb.ListMembershipsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("workspace.WorkspaceService.ListMemberships is not implemented"))
 }

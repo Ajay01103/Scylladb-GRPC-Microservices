@@ -104,7 +104,7 @@ export function WorkspaceLibraryTable({
                     ) : (
                       <Link
                         className="flex items-center gap-3"
-                        href={`/notes/${encodeURIComponent(item.title)}`}
+                        href={`/notes/${item.id}`}
                         prefetch
                       >
                         <div className="flex size-8 items-center justify-center rounded-lg border border-border/60 bg-muted text-muted-foreground">

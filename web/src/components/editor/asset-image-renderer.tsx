@@ -1,21 +1,8 @@
 "use client"
 
 import { useState, useEffect, type ReactNode } from "react"
-import { downloadNoteAssetAction } from "@/actions/note-assets"
 import { Skeleton } from "@/components/ui/skeleton"
-
-const blobUrlCache = new Map<string, string>()
-
-function isS3Key(src: string | null | undefined): boolean {
-  return !!normalizeS3Key(src)
-}
-
-function normalizeS3Key(src: string | null | undefined): string | null {
-  if (!src) return null
-  const marker = "workspaces/"
-  const markerIndex = src.indexOf(marker)
-  return markerIndex >= 0 ? src.slice(markerIndex) : null
-}
+import { resolveAssetSource } from "@/modules/notes/lib/assets"
 
 interface AssetImageRendererProps {
   attributes: Record<string, unknown>
@@ -28,58 +15,43 @@ interface AssetImageRendererProps {
       sizes?: { width?: number; height?: number } | null
       fit?: "contain" | "cover" | "fill" | null
       bgColor?: string | null
-      s3Key?: string | null
     }
   }
 }
 
+/**
+ * Renders images whose document src is `asset://{assetId}` (resolved on demand
+ * to a short-lived presigned URL) or a plain URL/blob preview.
+ */
 export function AssetImageRenderer({ attributes, children, element }: AssetImageRendererProps) {
-  const { id, src, alt, sizes, fit, s3Key } = element.props ?? {}
-  const normalizedSrcKey = normalizeS3Key(src)
-  const storageKey = s3Key ? normalizeS3Key(s3Key) : normalizedSrcKey
-  const key = id ?? storageKey ?? src
-
-  const [blobUrl, setBlobUrl] = useState<string | null>(() => {
-    if (!key) return null
-    return blobUrlCache.get(key) ?? null
-  })
-  const [loading, setLoading] = useState(() => {
-    if (!key) return false
-    return !blobUrlCache.has(key)
-  })
+  const { src, alt, sizes, fit } = element.props ?? {}
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() =>
+    src && !src.startsWith("asset://") ? src : null,
+  )
+  const [loading, setLoading] = useState(() => !!src && src.startsWith("asset://"))
 
   useEffect(() => {
-    if (!key || blobUrlCache.has(key)) return
-
     let cancelled = false
-
-    async function resolve() {
-      try {
-        const res = await downloadNoteAssetAction(id ?? "", storageKey ?? undefined)
-        if (cancelled) return
-        if (res.success && res.base64) {
-          const binary = atob(res.base64)
-          const bytes = new Uint8Array(binary.length)
-          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-          const blob = new Blob([bytes], { type: res.mimeType })
-          const url = URL.createObjectURL(blob)
-          blobUrlCache.set(key!, url)
-          setBlobUrl(url)
-        }
-      } catch (error) {
-        console.error("Failed to resolve note asset", { id, storageKey, error })
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
+    if (!src) {
+      setResolvedSrc(null)
+      setLoading(false)
+      return
     }
-
-    resolve()
+    if (!src.startsWith("asset://")) {
+      setResolvedSrc(src)
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    resolveAssetSource(src).then((url) => {
+      if (cancelled) return
+      setResolvedSrc(url)
+      setLoading(false)
+    })
     return () => {
       cancelled = true
     }
-  }, [key])
-
-  const resolvedSrc = blobUrl ?? (src && !isS3Key(src) ? src : null)
+  }, [src])
 
   return (
     <div {...attributes} contentEditable={false}>
@@ -95,7 +67,7 @@ export function AssetImageRenderer({ attributes, children, element }: AssetImage
           style={{
             objectFit: fit ?? "cover",
             maxWidth: "100%",
-            display: loading ? "none" : "block",
+            display: "block",
           }}
         />
       )}

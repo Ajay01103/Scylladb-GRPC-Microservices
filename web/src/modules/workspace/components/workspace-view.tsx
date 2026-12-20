@@ -5,9 +5,9 @@ import { useMemo, useState } from "react"
 import { Plus } from "lucide-react"
 import { useRouter } from "next/navigation"
 
-import AnimatedTabs from "@/components/ui/animated-tabs"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 import { useCreateWhiteboard } from "@/modules/whiteboard/api/use-whiteboards"
 import { useCreateNote } from "@/modules/notes/api/use-notes"
@@ -58,8 +58,8 @@ export function WorkspaceView({ workspace }: WorkspaceViewProps) {
       workspaceId: workspace.id,
     })
 
-    if (createdNote.title) {
-      router.push(`/notes/${encodeURIComponent(createdNote.title)}`)
+    if (createdNote.id) {
+      router.push(`/notes/${createdNote.id}`)
     }
   }
 
@@ -181,14 +181,18 @@ export function WorkspaceView({ workspace }: WorkspaceViewProps) {
         </section>
 
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-4">
-          <AnimatedTabs
-            className="bg-card-tint-peach/50"
-            activeTab={activeTab}
-            layoutId="workspace-library-tabs"
-            onChange={setActiveTab}
-            tabs={tabs}
-            variant="pill"
-          />
+          <Tabs
+            onValueChange={(value) => setActiveTab(value as (typeof tabs)[number]["id"])}
+            value={activeTab}
+          >
+            <TabsList className="bg-card-tint-peach/50">
+              {tabs.map((tab) => (
+                <TabsTrigger key={tab.id} value={tab.id}>
+                  {tab.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
           <p className="text-sm text-muted-foreground">
             {activeTab === "notes"
               ? "Browse notes created in this workspace."

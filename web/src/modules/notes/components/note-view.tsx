@@ -1,596 +1,324 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
-import { type YooEditor, type YooptaContentValue } from "@yoopta/editor"
-
-import { requestNotesWsTicketAction } from "@/actions/ws-tickets"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
+import { ArrowLeft } from "lucide-react"
+import type { YooEditor } from "@yoopta/editor"
+import type * as Y from "yjs"
 import {
-  connectRoom,
-  disconnectRoom,
-  sendRoomMessage,
-  addMessageListener,
-  addStateListener,
-  type SocketState,
-} from "@/lib/board-socket-manager"
+  PresenceAvatars,
+  userColor,
+  type CollaborationProvider,
+  type CollaborationRole,
+  type CollaborationState,
+  type CollaborationUser,
+  type CollaborationYooEditor,
+} from "@notes/editor-collab"
+import { applyValueDiff, seedEmpty, type YooptaValue } from "@notes/ydoc-schema"
+
 import { useCurrentUser } from "@/modules/auth/api/use-current-user"
-import { useSuspenseNoteBySlug } from "@/modules/notes/api/use-notes"
+import { useSuspenseNote, useUpdateNote } from "@/modules/notes/api/use-notes"
 import { setNoteAssetContext, clearNoteAssetContext } from "@/modules/notes/api/note-asset-context"
+import { getLocalFirstClient } from "@/modules/notes/lib/local-first"
+import { notesRpcClient } from "@/lib/rpc"
 import { FullSetupEditor } from "@/components/editor"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { AvatarStack } from "@/components/ui/avatar-stack"
-import { Cursor, CursorPointer, CursorBody, CursorName } from "@/components/ui/cursor"
 
-const NOTES_WS_URL = process.env.NEXT_PUBLIC_NOTES_WS_URL ?? "ws://localhost:9092"
-
-// ── Wire message types ────────────────────────────────────────────────────────
-
-type YooptaBlock = YooptaContentValue[string]
-
-/**
- * Block-level patch sent on every keystroke instead of the full document.
- * upserted: blocks that were added or changed (keyed by block UUID)
- * deleted:  block UUIDs that were removed
- */
-type PatchMessage = {
-  type: "patch"
-  upserted: Record<string, YooptaBlock>
-  deleted: string[]
+const ROLE_LABEL: Record<string, string> = {
+  editor: "Editor",
+  commenter: "Commenter",
+  viewer: "Viewer",
 }
 
-type InitMessage = { type: "init"; value?: YooptaContentValue | null }
+type SyncSnapshot = { state: string; outbox: number; role: string }
 
-type PresenceListMessage = {
-  type: "presence_list"
-  users: Array<{ userId: string; name: string; color: string; avatar?: string }>
+type Session = {
+  doc: Y.Doc
+  provider: CollaborationProvider
+  role: CollaborationRole
 }
 
-type PresenceMessage = {
-  type: "presence"
-  userId: string
-  name: string
-  color: string
-  avatar?: string
-  joined: boolean
-}
+type NoteViewProps = { noteId: string }
 
-type CursorMessage = {
-  type: "cursor"
-  userId: string
-  x: number
-  y: number
-}
-
-type IncomingMessage =
-  | InitMessage
-  | PatchMessage
-  | PresenceListMessage
-  | PresenceMessage
-  | CursorMessage
-
-type UserInfo = { userId: string; name: string; color: string; avatar?: string }
-type CursorInfo = { x: number; y: number; name: string; color: string }
-
-/**
- * Compute a block-level diff between two Yoopta document snapshots.
- * Only the changed / added / removed blocks are included — not the whole doc.
- */
-function diffBlocks(prev: YooptaContentValue, next: YooptaContentValue): PatchMessage {
-  const upserted: Record<string, YooptaBlock> = {}
-  const deleted: string[] = []
-
-  for (const id of Object.keys(next)) {
-    if (JSON.stringify(prev[id]) !== JSON.stringify(next[id])) {
-      upserted[id] = next[id]
-    }
-  }
-  for (const id of Object.keys(prev)) {
-    if (!next[id]) deleted.push(id)
-  }
-
-  return { type: "patch", upserted, deleted }
-}
-
-/**
- * Apply a received patch on top of the local document snapshot.
- * Returns the merged document — does not mutate the input.
- */
-function applyPatch(local: YooptaContentValue, patch: PatchMessage): YooptaContentValue {
-  const next = { ...local, ...patch.upserted }
-  for (const id of patch.deleted) delete next[id]
-  return next
-}
-
-function hashColor(str: string): string {
-  let hash = 0
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash)
-  }
-  const c = (hash & 0x00ffffff).toString(16).padStart(6, "0")
-  return `#${c}`
-}
-
-type NoteViewProps = { slug: string }
-
-export function NoteView({ slug }: NoteViewProps) {
-  const { note, workspaceId } = useSuspenseNoteBySlug(slug)
-
-  // Stable ref to the editor — never replaced after first assignment.
-  const editorRef = useRef<YooEditor | null>(null)
-
-  // Bug-4: track whether the editor has mounted so the message listener
-  // knows whether to apply immediately or queue for later.
-  const editorReadyRef = useRef(false)
-
-  // Bug-1: use a ref counter instead of a boolean flag.
-  // Slate internally schedules some onChange propagation via setTimeout(fn, 0).
-  // A microtask (Promise.resolve().then) fires *before* those macrotasks, so a
-  // boolean flag reset in a microtask allows Slate's own cascaded onChange
-  // calls to slip through the echo guard. An integer counter decremented in a
-  // setTimeout(fn, 50) outlasts all of Slate's queued callbacks.
-  const applyingRemote = useRef(0)
-
-  // Serialised snapshot of the last remote value we applied, stored as the
-  // raw wire string (not re-serialised from editor.getEditorValue()).
-  // Bug-3: Yoopta normalises the value after setEditorValue — reading back
-  // with getEditorValue() produces a different string, breaking the echo guard.
-  // Storing the wire string and comparing against JSON.stringify(currentValue)
-  // keeps both sides normalised the same way.
-  const lastRemoteSnapshotRef = useRef<string>("")
-
-  // Bug-4: queue holds full IncomingMessage objects (init or patch), not just
-  // values. Messages that arrive before the editor mounts are held here and
-  // applied in order once handleEditorReady fires.
-  const pendingMessages = useRef<IncomingMessage[]>([])
-
-  // noteId as a ref so the WS callbacks always see the latest value without
-  // being listed as useEffect / useCallback deps.
+export function NoteView({ noteId }: NoteViewProps) {
+  const router = useRouter()
+  const note = useSuspenseNote(noteId)
   const { data: currentUser } = useCurrentUser()
-  const userRef = useRef(currentUser)
-  userRef.current = currentUser
+  const updateNote = useUpdateNote()
 
-  const lastCursorSendRef = useRef(0)
-  const editorContainerRef = useRef<HTMLDivElement>(null)
+  const editorRef = useRef<CollaborationYooEditor | null>(null)
+  const stateHandlerRef = useRef<((payload: CollaborationState) => void) | null>(null)
 
-  const noteIdRef = useRef<string>(note.id)
-  noteIdRef.current = note.id
+  const [session, setSession] = useState<Session | null>(null)
+  const [collabState, setCollabState] = useState<CollaborationState | null>(null)
+  const [sync, setSync] = useState<SyncSnapshot>({ state: "READY_LOCAL", outbox: 0, role: "editor" })
+  const [title, setTitle] = useState(note.title || "Untitled note")
+  const [setupError, setSetupError] = useState<string | null>(null)
+  const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
-    setNoteAssetContext(note.id, workspaceId)
-    return () => clearNoteAssetContext()
-  }, [note.id, workspaceId])
-
-  // The last document snapshot we sent over the wire. Diffed against the next
-  // onChange value to produce a block-level patch instead of a full snapshot.
-  const prevValueRef = useRef<YooptaContentValue>({})
-
-  const [socketState, setSocketState] = useState<SocketState>("closed")
-  const [activeUsers, setActiveUsers] = useState<Record<string, UserInfo>>({})
-  const [cursors, setCursors] = useState<Record<string, CursorInfo>>({})
-
-  const activeUsersRef = useRef(activeUsers)
-  activeUsersRef.current = activeUsers
-
-  // ── Push a remote Yoopta value into the editor ─────────────────────────────
-  const applyRemoteValue = useCallback((value: YooptaContentValue) => {
-    if (!value || Object.keys(value).length === 0) return
-
-    const editor = editorRef.current
-    if (!editor) {
-      // Should not reach here after bug-4 fix (editorReadyRef guards the call
-      // sites), but keep as a safety net.
-      return
-    }
-
-    // Bug-1: increment the counter before any async work.
-    applyingRemote.current += 1
-
-    const currentValue = editor.getEditorValue()
-    const currentIds = Object.keys(currentValue)
-    const newIds = Object.keys(value)
-
-    // Bug-2: include block-type changes in the structural check.
-    // A type change (paragraph → heading) keeps the same block count and IDs
-    // but the Slate editor for that block still holds the old schema. Taking
-    // the text-only path would silently discard the type change.
-    const hasStructuralChange =
-      currentIds.length !== newIds.length ||
-      currentIds.some((id) => !value[id]) ||
-      newIds.some((id) => !currentValue[id]) ||
-      newIds.some((id) => currentValue[id]?.type !== value[id]?.type) ||
-      newIds.some(
-        (id) => JSON.stringify(currentValue[id]?.meta) !== JSON.stringify(value[id]?.meta),
-      )
-
-    if (hasStructuralChange) {
-      editor.setEditorValue(value)
-    } else {
-      // Text-only fast path: push changes directly into each Slate editor
-      // instance so Slate v0.71+'s "value is initial-only" constraint is
-      // bypassed — setEditorValue won't update existing instances.
-      const blockEditors = (editor as any).blockEditorsMap ?? (editor as any).editorBlocksMap
-
-      for (const [blockId, newBlock] of Object.entries(value)) {
-        const oldBlock = currentValue[blockId]
-        if (!oldBlock) continue
-        if (JSON.stringify(oldBlock.value) === JSON.stringify(newBlock.value)) continue
-
-        const slateEd = blockEditors?.[blockId]
-        if (!slateEd) {
-          // Fallback: missing Slate editor instance — use setEditorValue for safety.
-          editor.setEditorValue(value)
-          break
-        }
-
-        slateEd.children = newBlock.value
-        slateEd.onChange()
-      }
-    }
-
-    // Bug-3: store the received wire string, not a re-read from the editor.
-    // editor.getEditorValue() returns a Yoopta-normalised form that may differ
-    // from the incoming value (key ordering, added defaults, etc.), which would
-    // break the echo guard in onChange.
-    lastRemoteSnapshotRef.current = JSON.stringify(value)
-    // Use the incoming value directly as the diff baseline too — same reason.
-    prevValueRef.current = value
-
-    // Bug-1: decrement the counter in a macrotask so we outlast Slate's own
-    // internal setTimeout(fn, 0) onChange callbacks, which fire after any
-    // microtask (Promise.resolve().then). 50 ms is well above Slate's 0 ms
-    // and low enough that the user never perceives the suppression window.
-    setTimeout(() => {
-      applyingRemote.current -= 1
-    }, 50)
+    setMounted(true)
   }, [])
 
-  // ── WebSocket connection + lifecycle (single effect like whiteboard) ──────
   useEffect(() => {
-    const noteId = note.id
+    setTitle(note.title || "Untitled note")
+  }, [note.id, note.title])
 
-    // Reset the diff baseline when connecting to a new note so stale state
-    // from a previous note (or previous mount) doesn't pollute patch merging.
-    prevValueRef.current = {}
-    lastRemoteSnapshotRef.current = ""
+  useEffect(() => {
+    setNoteAssetContext(note.id, note.workspaceId)
+    return () => clearNoteAssetContext()
+  }, [note.id, note.workspaceId])
 
-    connectRoom({
-      roomId: noteId,
-      wsUrl: NOTES_WS_URL,
-      path: `/ws/notes/${noteId}`,
-      // Bug-1 fix: never close over a token value. Call ensureValidAccessToken()
-      // on every attempt so silent JWT refreshes are picked up automatically.
-      // scheduleReconnect will therefore always use a fresh, non-expired token
-      // even when the original JWT has long since expired.
-      fetchTicket: async (_signal) => {
-        return requestNotesWsTicketAction().catch((err) => {
-          if (!(err instanceof DOMException && err.name === "AbortError")) {
-            console.error("[note-view] fetchTicket error:", err)
-          }
-          throw err
-        })
-      },
-    }).catch((err) => {
-      if (err instanceof DOMException && err.name === "AbortError") return
-      console.error("[note-view] connectRoom failed:", err)
+  // ── Open the local-first doc (hydrate offline state, attach provider) ──────
+  useEffect(() => {
+    let cancelled = false
+    setSession(null)
+    setCollabState(null)
+    setSetupError(null)
+
+    const lf = getLocalFirstClient()
+    const unsubStatus = lf.subscribeStatus(note.id, (snapshot) => {
+      setSync({ state: snapshot.state, outbox: snapshot.outbox, role: snapshot.role })
     })
 
-    return () => {
-      disconnectRoom(noteId)
-    }
-  }, [note.id])
-
-  // ── Throttled cursor send on mouse move within editor area ────────────────
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      const noteId = noteIdRef.current
-      if (!noteId) return
-      const now = performance.now()
-      if (now - lastCursorSendRef.current < 50) return
-      lastCursorSendRef.current = now
-      const el = editorContainerRef.current
-      if (!el) return
-      const rect = el.getBoundingClientRect()
-      sendRoomMessage(
-        noteId,
-        JSON.stringify({ type: "cursor", x: e.clientX - rect.left, y: e.clientY - rect.top }),
-      )
-    }
-
-    window.addEventListener("mousemove", handleMouseMove)
-    return () => window.removeEventListener("mousemove", handleMouseMove)
-  }, [])
-
-  // ── Route a decoded incoming message to applyRemoteValue ─────────────────
-  // Extracted so both the live listener and the queue drain share the same
-  // logic path (Bug-4).
-  const applyIncomingMessage = useCallback(
-    (msg: IncomingMessage) => {
-      if (msg.type === "init" && msg.value) {
-        // Full snapshot on join — reset the diff baseline to the full document.
-        // This is the authoritative state; all subsequent patches are relative to it.
-        prevValueRef.current = msg.value
-        lastRemoteSnapshotRef.current = JSON.stringify(msg.value)
-        applyRemoteValue(msg.value)
-      } else if (msg.type === "patch") {
-        // Merge patch onto the current local snapshot.
-        // prevValueRef MUST already be populated from the init message before
-        // any patch arrives — the server sends init before forwarding patches
-        // from peers. If prevValueRef is still empty (race), merging onto {}
-        // would produce a document with only the patched blocks, losing all
-        // prior content. Guard against this: skip the patch if we don't have
-        // a baseline yet (the init is still in-flight or queued).
-        if (Object.keys(prevValueRef.current).length === 0) {
-          // No baseline yet — queue the patch so it can be replayed after
-          // the init arrives and sets prevValueRef.
-          pendingMessages.current.push(msg)
-          return
-        }
-        const merged = applyPatch(prevValueRef.current, msg)
-        prevValueRef.current = merged
-        applyRemoteValue(merged)
-      }
-    },
-    [applyRemoteValue],
-  )
-
-  // ── WebSocket message + state listeners (separate, stable lifecycle) ──────
-  useEffect(() => {
-    const noteId = note.id
-
-    const removeMsg = addMessageListener(noteId, (event: MessageEvent) => {
-      try {
-        let raw: unknown = event.data
-
-        if (raw instanceof ArrayBuffer) {
-          const text = new TextDecoder().decode(raw)
-          if (text.trimStart().startsWith("{")) raw = text
-        }
-
-        if (typeof raw !== "string") return
-
-        const msg = JSON.parse(raw) as IncomingMessage
-
-        if (msg.type === "presence_list") {
-          if (!Array.isArray(msg.users)) {
-            msg.users = []
-          }
-          const next: Record<string, UserInfo> = {}
-          for (const u of msg.users) {
-            if (!u?.userId) continue
-            next[u.userId] = {
-              userId: u.userId,
-              name: u.name ?? "Unknown",
-              color: u.color ?? "#6366f1",
-              avatar: u.avatar,
+    const open = async () => {
+      let legacyValue: YooptaValue | null = null
+      let migrating = false
+      if (note.engine === "legacy_json") {
+        try {
+          const claim = await notesRpcClient.claimMigration({ noteId: note.id })
+          if (claim.claimed) {
+            migrating = true
+            if (claim.legacyJson && claim.legacyJson.length > 0) {
+              const parsed = JSON.parse(new TextDecoder().decode(claim.legacyJson))
+              if (parsed && typeof parsed === "object") legacyValue = parsed as YooptaValue
             }
           }
-          setActiveUsers(next)
-          return
+        } catch (err) {
+          console.warn("[note-view] legacy migration claim failed", err)
         }
+      }
+      if (cancelled) return
 
-        if (msg.type === "presence") {
-          if (!msg.userId) return
-          if (msg.joined) {
-            setActiveUsers((prev) => ({
-              ...prev,
-              [msg.userId]: {
-                userId: msg.userId,
-                name: msg.name,
-                color: msg.color,
-                avatar: msg.avatar,
-              },
-            }))
-          } else {
-            setActiveUsers((prev) => {
-              const next = { ...prev }
-              delete next[msg.userId]
-              return next
-            })
-            setCursors((prev) => {
-              const next = { ...prev }
-              delete next[msg.userId]
-              return next
-            })
+      let finalizeMigration = false
+      // Seed ONLY on the creating client for a brand-new yjs note, or on the
+      // single LWT-winning legacy migration claim. Existing notes never seed
+      // (their content arrives from the log/snapshot). The empty seed update
+      // is deterministic, so even concurrent seeds merge idempotently.
+      let seed: ((doc: Y.Doc) => void) | undefined
+      if (note.engine === "legacy_json") {
+        if (migrating) {
+          seed = (doc) => {
+            if (legacyValue && Object.keys(legacyValue).length > 0) {
+              applyValueDiff(doc, legacyValue, "migration")
+              finalizeMigration = true
+            } else {
+              seedEmpty(doc)
+            }
           }
-          return
         }
-
-        if (msg.type === "cursor") {
-          if (msg.userId == null || msg.x == null || msg.y == null) return
-          const user = activeUsersRef.current[msg.userId]
-          setCursors((prev) => ({
-            ...prev,
-            [msg.userId]: {
-              x: msg.x,
-              y: msg.y,
-              name: user?.name ?? msg.userId,
-              color: user?.color ?? "#6366f1",
-            },
-          }))
-          return
+      } else if (!note.docSeeded) {
+        seed = (doc) => {
+          seedEmpty(doc)
         }
-
-        // Bug-4: if the editor hasn't mounted yet, queue the full message
-        // (not just the value) so nothing is discarded and order is preserved.
-        if (!editorReadyRef.current) {
-          pendingMessages.current.push(msg)
-          return
-        }
-
-        applyIncomingMessage(msg)
-      } catch (err) {
-        console.error("[note-view] ws message error", err)
       }
-    })
+      const opened = lf.openDoc(note.id, {
+        workspaceId: note.workspaceId,
+        seed,
+      })
 
-    const removeState = addStateListener(noteId, (state) => {
-      setSocketState(state)
-      if (state === "open") {
-        const id = noteIdRef.current
-        const u = userRef.current
-        if (!id) return
-        sendRoomMessage(
-          id,
-          JSON.stringify({
-            type: "identify",
-            name: u?.name ?? u?.email ?? "User",
-            color: u ? hashColor(u.userId) : "#6366f1",
-          }),
-        )
+      const provider = opened.provider as unknown as CollaborationProvider
+      let role: CollaborationRole = "editor"
+
+      const offStatus = provider.on("status", () => {
+        /* connection status flows through withCollaboration state */
+      })
+
+      // Role comes from the provider's ticket; fall back to note.myRole.
+      const roleFromNote = note.myRole === "viewer" ? "viewer" : note.myRole === "commenter" ? "commenter" : "editor"
+      role = roleFromNote
+      void offStatus
+
+      if (!cancelled) {
+        setSession({ doc: opened.doc, provider, role })
       }
+
+      if (migrating) {
+        // Complete after the first local update has been written (best effort).
+        setTimeout(() => {
+          if (cancelled) return
+          void notesRpcClient
+            .completeMigration({ noteId: note.id })
+            .catch((err) => console.warn("[note-view] completeMigration failed", err))
+        }, finalizeMigration ? 1500 : 800)
+      }
+    }
+
+    void open().catch((err) => {
+      console.error("[note-view] failed to open local doc", err)
+      if (!cancelled) setSetupError(err instanceof Error ? err.message : "Failed to open note")
     })
 
     return () => {
-      removeMsg()
-      removeState()
+      cancelled = true
+      unsubStatus()
+      if (stateHandlerRef.current && editorRef.current) {
+        ;(editorRef.current as any).off("collaboration:state-change", stateHandlerRef.current)
+        stateHandlerRef.current = null
+      }
+      const ed = editorRef.current
+      editorRef.current = null
+      try {
+        ed?.collaboration?.destroy()
+      } catch {
+        /* ignore */
+      }
+      lf.closeDoc(note.id)
     }
-  }, [note.id, applyRemoteValue])
+  }, [note.id, note.workspaceId, note.engine, note.myRole, note.docSeeded])
 
-  // ── Directly subscribe to editor changes ──────────────────────────────
-  // Bypasses YooptaEditor's onChange prop which doesn't fire for user edits.
-  const changeSubRef = useRef<{
-    editor: YooEditor
-    handler: (payload: any) => void
-  } | null>(null)
-  const handleEditorReady = useCallback(
-    (editor: YooEditor | null) => {
-      // Unsubscribe previous handler (StrictMode double-mount safety).
-      const prev = changeSubRef.current
-      if (prev) {
-        prev.editor.off("change", prev.handler)
-        changeSubRef.current = null
-      }
+  const collaborationUser = useMemo<CollaborationUser | null>(() => {
+    if (!currentUser) return null
+    return {
+      id: currentUser.userId,
+      name: currentUser.name || currentUser.email || "User",
+      color: userColor(currentUser.userId),
+      avatar: "",
+    }
+  }, [currentUser])
 
-      editorRef.current = editor
+  const collabConfig = useMemo(() => {
+    if (!session || !collaborationUser) return undefined
+    return {
+      doc: session.doc,
+      provider: session.provider,
+      user: collaborationUser,
+      role: session.role,
+      readOnly: session.role !== "editor",
+    }
+  }, [session, collaborationUser])
 
-      if (!editor) {
-        // Editor unmounted — mark not ready so incoming messages queue again.
-        editorReadyRef.current = false
-        return
-      }
+  const handleEditorReady = useCallback((editor: YooEditor | null) => {
+    if (stateHandlerRef.current && editorRef.current) {
+      ;(editorRef.current as any).off("collaboration:state-change", stateHandlerRef.current)
+      stateHandlerRef.current = null
+    }
+    if (!editor) {
+      editorRef.current = null
+      return
+    }
+    const collabEditor = editor as CollaborationYooEditor
+    editorRef.current = collabEditor
+    if (collabEditor.collaboration) {
+      const handler = (payload: CollaborationState) => setCollabState(payload)
+      stateHandlerRef.current = handler
+      ;(collabEditor as any).on("collaboration:state-change", handler)
+      setCollabState(collabEditor.collaboration.state)
+      collabEditor.collaboration.connect()
+    }
+  }, [])
 
-      const onChange = (value: YooptaContentValue) => {
-        // Bug-1: check counter > 0 (not boolean) so Slate's deferred onChange
-        // callbacks are still suppressed after the initial microtask would have
-        // cleared a boolean flag.
-        if (applyingRemote.current > 0) return
+  const commitTitle = useCallback(() => {
+    const next = title.trim()
+    const prev = note.title || ""
+    if (!next || next === prev) return
+    updateNote.mutate({ noteId: note.id, title: next })
+  }, [title, note.id, note.title, updateNote])
 
-        // Bug-3: compare against the stored wire string, not a re-read snapshot.
-        if (
-          lastRemoteSnapshotRef.current &&
-          JSON.stringify(value) === lastRemoteSnapshotRef.current
-        ) {
-          return
-        }
+  const status = sync.state === "LIVE" ? (sync.outbox > 0 ? "Syncing…" : "Synced") : sync.state === "CONNECTING" ? "Connecting…" : sync.outbox > 0 ? "Saved locally" : "Offline"
+  const statusTone =
+    status === "Synced"
+      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+      : status === "Syncing…" || status === "Connecting…"
+        ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+        : "bg-muted text-muted-foreground"
+  const dotTone =
+    status === "Synced"
+      ? "bg-emerald-500"
+      : status === "Syncing…" || status === "Connecting…"
+        ? "animate-ping bg-amber-500"
+        : "bg-muted-foreground"
 
-        const id = noteIdRef.current
-        if (!id) return
-
-        const patch = diffBlocks(prevValueRef.current, value)
-        if (Object.keys(patch.upserted).length === 0 && patch.deleted.length === 0) return
-
-        prevValueRef.current = value
-        sendRoomMessage(id, JSON.stringify(patch))
-      }
-
-      const handler = (payload: any) => {
-        if (!payload?.value) return
-        onChange(payload.value)
-      }
-
-      editor.on("change", handler)
-      changeSubRef.current = { editor, handler }
-
-      // Bug-4: mark the editor ready and drain the full ordered queue.
-      // Apply every queued message in arrival order — not just the last one.
-      // Intermediate structural changes (add/delete block) must not be skipped.
-      editorReadyRef.current = true
-      const queue = pendingMessages.current.splice(0)
-      for (const msg of queue) {
-        applyIncomingMessage(msg)
-      }
-    },
-    [applyIncomingMessage],
-  ) // applyIncomingMessage is stable (depends only on applyRemoteValue which is also stable)
-
-  const isConnecting = socketState === "connecting"
-  const isErr = socketState === "error"
+  const connectedUsers = collabState?.connectedUsers ?? (collaborationUser ? [collaborationUser] : [])
+  const role: CollaborationRole = session?.role ?? (note.myRole === "viewer" ? "viewer" : note.myRole === "commenter" ? "commenter" : "editor")
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* ── Header ────────────────────────────────────────────────────────── */}
-      <header className="flex shrink-0 items-center justify-between border-b border-border/60 px-6 py-3">
-        <h1 className="truncate text-base font-semibold text-foreground">{note.title}</h1>
-
-        <div className="flex items-center gap-3">
-          <AvatarStack size={28}>
-            {Object.values(activeUsers).map((u) => (
-              <Avatar key={u.userId} style={{ borderColor: u.color }} className="border-2">
-                {u.avatar ? (
-                  <AvatarImage src={u.avatar} alt={u.name} />
-                ) : (
-                  <AvatarFallback style={{ backgroundColor: u.color, color: "#fff" }}>
-                    {u.name.charAt(0).toUpperCase()}
-                  </AvatarFallback>
-                )}
-              </Avatar>
-            ))}
-          </AvatarStack>
-
-          <span
-            className={[
-              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
-              socketState === "open"
-                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                : isConnecting
-                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                  : isErr
-                    ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                    : "bg-muted text-muted-foreground",
-            ].join(" ")}
+    <div className="flex min-h-0 flex-1 overflow-hidden">
+      {/* Notes sidebar: reserved space for the note outline. */}
+      <aside className="flex w-64 shrink-0 flex-col border-r border-border/60 bg-sidebar text-sidebar-foreground">
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-3">
+          <button
+            aria-label="Back to workspace"
+            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+            onClick={() => {
+              if (note.workspaceId) router.push(`/workspace/${note.workspaceId}`)
+            }}
+            type="button"
           >
-            <span
-              className={[
-                "size-1.5 rounded-full",
-                socketState === "open"
-                  ? "animate-pulse bg-emerald-500"
-                  : isConnecting
-                    ? "animate-ping bg-amber-500"
-                    : isErr
-                      ? "bg-rose-500"
-                      : "bg-muted-foreground",
-              ].join(" ")}
-            />
-            {socketState === "open"
-              ? "Live"
-              : isConnecting
-                ? "Connecting…"
-                : isErr
-                  ? "Disconnected"
-                  : "Offline"}
+            <ArrowLeft className="size-4" />
+          </button>
+          <span className="text-sm font-medium">Outline</span>
+        </div>
+        <div
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-3 text-sm text-muted-foreground"
+          id="note-outline"
+        >
+          <p className="px-1 text-xs text-muted-foreground/80">Note outline will appear here.</p>
+        </div>
+      </aside>
+
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-border/60 px-6 py-3">
+        <input
+          aria-label="Note title"
+          className="min-w-0 flex-1 truncate bg-transparent text-base font-semibold text-foreground outline-none placeholder:text-muted-foreground"
+          disabled={role !== "editor"}
+          onBlur={commitTitle}
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault()
+              e.currentTarget.blur()
+            }
+          }}
+          placeholder="Untitled note"
+          value={title}
+        />
+
+        <div className="flex shrink-0 items-center gap-3">
+          {mounted ? <PresenceAvatars size={28} users={connectedUsers} /> : null}
+
+          <span className="rounded-full border border-border/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {ROLE_LABEL[role] ?? role}
+          </span>
+
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${statusTone}`}>
+            <span className={`size-1.5 rounded-full ${dotTone}`} />
+            {status}
           </span>
         </div>
       </header>
 
-      {/* ── Editor ────────────────────────────────────────────────────────── */}
-      <div
-        ref={editorContainerRef}
-        className="relative min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-8 lg:px-16"
-      >
-        <FullSetupEditor editorRef={editorRef} onEditorReady={handleEditorReady} />
-
-        {/* Remote cursors */}
-        {Object.entries(cursors).map(([userId, cur]) => (
-          <Cursor
-            key={userId}
-            className="absolute z-50 transition-transform duration-100 ease-out"
-            style={{ left: cur.x, top: cur.y, color: cur.color }}
-          >
-            <CursorPointer />
-            <CursorBody>
-              <CursorName>{cur.name}</CursorName>
-            </CursorBody>
-          </Cursor>
-        ))}
+      <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-8 lg:px-16">
+        {setupError ? (
+          <div className="mx-auto max-w-xl rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4 text-sm text-rose-600 dark:text-rose-400">
+            {setupError}
+          </div>
+        ) : collabConfig ? (
+          <FullSetupEditor
+            key={note.id}
+            collaboration={collabConfig}
+            editorRef={editorRef as unknown as React.RefObject<YooEditor | null>}
+            onEditorReady={handleEditorReady}
+          />
+        ) : (
+          <div className="mx-auto h-40 w-full max-w-3xl animate-pulse rounded-xl bg-muted/40" />
+        )}
+        {collabState?.error ? (
+          <div className="mx-auto mt-4 max-w-xl rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+            {collabState.error.reason}
+          </div>
+        ) : null}
+      </div>
       </div>
     </div>
   )

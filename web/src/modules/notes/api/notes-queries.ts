@@ -1,13 +1,3 @@
-// modules/notes/api/notes-queries.ts
-//
-// No "use client", no hardcoded RPC client. Every factory takes the
-// clients it needs as an argument, so the exact same queryKey + queryFn
-// shape can be used both from client hooks (bound to the browser
-// singletons in rpc.ts) and from server prefetchQuery calls (bound to the
-// per-request clients in rpc-server.ts). If these ever diverged, the
-// dehydrated server cache and the client hook would disagree and you'd
-// get a silent refetch or a hydration mismatch.
-
 import { queryOptions } from "@tanstack/react-query"
 import type { Client } from "@connectrpc/connect"
 
@@ -19,25 +9,21 @@ export type NotesQueryClients = {
 
 export const notesQueryKey = ["notes"] as const
 
-export type NoteBySlugResult = {
-  note: Note
-  workspaceId: string
-}
-
-export function makeNoteBySlugQueryOptions({ notesRpcClient }: NotesQueryClients, slug: string) {
+export function makeNoteQueryOptions(
+  { notesRpcClient }: NotesQueryClients,
+  noteId: string,
+) {
   return queryOptions({
-    queryKey: [...notesQueryKey, "bySlug", slug],
-    enabled: slug.length > 0,
+    queryKey: [...notesQueryKey, noteId],
+    enabled: noteId.length > 0,
     staleTime: 60 * 1000,
     gcTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
     retry: 1,
-    queryFn: async (): Promise<NoteBySlugResult> => {
-      const response = await notesRpcClient.getNoteBySlug({ slug })
-      if (!response.note) {
-        throw new Error("note not found")
-      }
-      return { note: response.note, workspaceId: response.workspaceId }
+    queryFn: async (): Promise<Note> => {
+      const note = await notesRpcClient.getNote({ noteId })
+      if (!note.id) throw new Error("note not found")
+      return note
     },
   })
 }

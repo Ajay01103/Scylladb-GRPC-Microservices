@@ -1,7 +1,7 @@
 /**
  * Generic WebSocket room manager.
  *
- * Works for both whiteboards (/ws/boards/{id}) and notes (/ws/notes/{id}).
+ * Works for whiteboards (/ws/boards/{id}). Notes use @notes/local-first + collab.v1..
  */
 
 export type SocketState = "connecting" | "open" | "closed" | "error"

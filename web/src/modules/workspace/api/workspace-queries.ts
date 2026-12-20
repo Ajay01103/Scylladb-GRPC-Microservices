@@ -128,7 +128,7 @@ export function makeWorkspaceNotesQueryOptions(
   return queryOptions({
     queryKey: [...workspaceLibraryQueryKey, workspaceId, "notes"],
     queryFn: async (): Promise<WorkspaceLibraryItem[]> => {
-      const response = await notesRpcClient.listWorkspaceNotes({ workspaceId })
+      const response = await notesRpcClient.listNotes({ workspaceId, pageSize: 100 })
       return response.notes.map((note: Note) => ({
         id: note.id,
         title: note.title || "Untitled note",

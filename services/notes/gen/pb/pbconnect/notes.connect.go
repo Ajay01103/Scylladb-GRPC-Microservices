@@ -23,7 +23,7 @@ const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// NotesServiceName is the fully-qualified name of the NotesService service.
-	NotesServiceName = "notes.NotesService"
+	NotesServiceName = "notes.v1.NotesService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -35,43 +35,78 @@ const (
 // period.
 const (
 	// NotesServiceCreateNoteProcedure is the fully-qualified name of the NotesService's CreateNote RPC.
-	NotesServiceCreateNoteProcedure = "/notes.NotesService/CreateNote"
+	NotesServiceCreateNoteProcedure = "/notes.v1.NotesService/CreateNote"
 	// NotesServiceGetNoteProcedure is the fully-qualified name of the NotesService's GetNote RPC.
-	NotesServiceGetNoteProcedure = "/notes.NotesService/GetNote"
-	// NotesServiceListWorkspaceNotesProcedure is the fully-qualified name of the NotesService's
-	// ListWorkspaceNotes RPC.
-	NotesServiceListWorkspaceNotesProcedure = "/notes.NotesService/ListWorkspaceNotes"
-	// NotesServiceAppendNoteUpdateProcedure is the fully-qualified name of the NotesService's
-	// AppendNoteUpdate RPC.
-	NotesServiceAppendNoteUpdateProcedure = "/notes.NotesService/AppendNoteUpdate"
-	// NotesServiceGenerateAssetUploadUrlProcedure is the fully-qualified name of the NotesService's
-	// GenerateAssetUploadUrl RPC.
-	NotesServiceGenerateAssetUploadUrlProcedure = "/notes.NotesService/GenerateAssetUploadUrl"
-	// NotesServiceRegisterNoteAssetProcedure is the fully-qualified name of the NotesService's
-	// RegisterNoteAsset RPC.
-	NotesServiceRegisterNoteAssetProcedure = "/notes.NotesService/RegisterNoteAsset"
-	// NotesServiceGetAssetDownloadUrlProcedure is the fully-qualified name of the NotesService's
-	// GetAssetDownloadUrl RPC.
-	NotesServiceGetAssetDownloadUrlProcedure = "/notes.NotesService/GetAssetDownloadUrl"
-	// NotesServiceGetNoteBySlugProcedure is the fully-qualified name of the NotesService's
-	// GetNoteBySlug RPC.
-	NotesServiceGetNoteBySlugProcedure = "/notes.NotesService/GetNoteBySlug"
+	NotesServiceGetNoteProcedure = "/notes.v1.NotesService/GetNote"
+	// NotesServiceListNotesProcedure is the fully-qualified name of the NotesService's ListNotes RPC.
+	NotesServiceListNotesProcedure = "/notes.v1.NotesService/ListNotes"
+	// NotesServiceUpdateNoteProcedure is the fully-qualified name of the NotesService's UpdateNote RPC.
+	NotesServiceUpdateNoteProcedure = "/notes.v1.NotesService/UpdateNote"
+	// NotesServiceArchiveNoteProcedure is the fully-qualified name of the NotesService's ArchiveNote
+	// RPC.
+	NotesServiceArchiveNoteProcedure = "/notes.v1.NotesService/ArchiveNote"
+	// NotesServiceRestoreNoteProcedure is the fully-qualified name of the NotesService's RestoreNote
+	// RPC.
+	NotesServiceRestoreNoteProcedure = "/notes.v1.NotesService/RestoreNote"
+	// NotesServiceDeleteNotePermanentlyProcedure is the fully-qualified name of the NotesService's
+	// DeleteNotePermanently RPC.
+	NotesServiceDeleteNotePermanentlyProcedure = "/notes.v1.NotesService/DeleteNotePermanently"
+	// NotesServiceWatchWorkspaceProcedure is the fully-qualified name of the NotesService's
+	// WatchWorkspace RPC.
+	NotesServiceWatchWorkspaceProcedure = "/notes.v1.NotesService/WatchWorkspace"
+	// NotesServiceClaimMigrationProcedure is the fully-qualified name of the NotesService's
+	// ClaimMigration RPC.
+	NotesServiceClaimMigrationProcedure = "/notes.v1.NotesService/ClaimMigration"
+	// NotesServiceCompleteMigrationProcedure is the fully-qualified name of the NotesService's
+	// CompleteMigration RPC.
+	NotesServiceCompleteMigrationProcedure = "/notes.v1.NotesService/CompleteMigration"
+	// NotesServiceIssueCollabTicketProcedure is the fully-qualified name of the NotesService's
+	// IssueCollabTicket RPC.
+	NotesServiceIssueCollabTicketProcedure = "/notes.v1.NotesService/IssueCollabTicket"
+	// NotesServiceListVersionsProcedure is the fully-qualified name of the NotesService's ListVersions
+	// RPC.
+	NotesServiceListVersionsProcedure = "/notes.v1.NotesService/ListVersions"
+	// NotesServiceRestoreVersionProcedure is the fully-qualified name of the NotesService's
+	// RestoreVersion RPC.
+	NotesServiceRestoreVersionProcedure = "/notes.v1.NotesService/RestoreVersion"
+	// NotesServiceCreateAssetUploadProcedure is the fully-qualified name of the NotesService's
+	// CreateAssetUpload RPC.
+	NotesServiceCreateAssetUploadProcedure = "/notes.v1.NotesService/CreateAssetUpload"
+	// NotesServiceCompleteAssetUploadProcedure is the fully-qualified name of the NotesService's
+	// CompleteAssetUpload RPC.
+	NotesServiceCompleteAssetUploadProcedure = "/notes.v1.NotesService/CompleteAssetUpload"
+	// NotesServiceGetAssetUrlsProcedure is the fully-qualified name of the NotesService's GetAssetUrls
+	// RPC.
+	NotesServiceGetAssetUrlsProcedure = "/notes.v1.NotesService/GetAssetUrls"
 )
 
-// NotesServiceClient is a client for the notes.NotesService service.
+// NotesServiceClient is a client for the notes.v1.NotesService service.
 type NotesServiceClient interface {
+	// Metadata
 	CreateNote(context.Context, *connect.Request[pb.CreateNoteRequest]) (*connect.Response[pb.Note], error)
 	GetNote(context.Context, *connect.Request[pb.GetNoteRequest]) (*connect.Response[pb.Note], error)
-	ListWorkspaceNotes(context.Context, *connect.Request[pb.ListWorkspaceNotesRequest]) (*connect.Response[pb.ListWorkspaceNotesResponse], error)
-	AppendNoteUpdate(context.Context, *connect.Request[pb.AppendNoteUpdateRequest]) (*connect.Response[emptypb.Empty], error)
-	GenerateAssetUploadUrl(context.Context, *connect.Request[pb.GenerateAssetUploadUrlRequest]) (*connect.Response[pb.PresignedUrlResponse], error)
-	RegisterNoteAsset(context.Context, *connect.Request[pb.RegisterNoteAssetRequest]) (*connect.Response[pb.RegisterAssetResponse], error)
-	GetAssetDownloadUrl(context.Context, *connect.Request[pb.GetAssetDownloadUrlRequest]) (*connect.Response[pb.AssetDownloadUrlResponse], error)
-	GetNoteBySlug(context.Context, *connect.Request[pb.GetNoteBySlugRequest]) (*connect.Response[pb.GetNoteBySlugResponse], error)
+	ListNotes(context.Context, *connect.Request[pb.ListNotesRequest]) (*connect.Response[pb.ListNotesResponse], error)
+	UpdateNote(context.Context, *connect.Request[pb.UpdateNoteRequest]) (*connect.Response[pb.Note], error)
+	ArchiveNote(context.Context, *connect.Request[pb.ArchiveNoteRequest]) (*connect.Response[pb.Note], error)
+	RestoreNote(context.Context, *connect.Request[pb.RestoreNoteRequest]) (*connect.Response[pb.Note], error)
+	DeleteNotePermanently(context.Context, *connect.Request[pb.DeleteNotePermanentlyRequest]) (*connect.Response[emptypb.Empty], error)
+	WatchWorkspace(context.Context, *connect.Request[pb.WatchWorkspaceRequest]) (*connect.ServerStreamForClient[pb.NoteEvent], error)
+	// Migration
+	ClaimMigration(context.Context, *connect.Request[pb.ClaimMigrationRequest]) (*connect.Response[pb.ClaimMigrationResponse], error)
+	CompleteMigration(context.Context, *connect.Request[pb.CompleteMigrationRequest]) (*connect.Response[emptypb.Empty], error)
+	// Collaboration
+	IssueCollabTicket(context.Context, *connect.Request[pb.IssueCollabTicketRequest]) (*connect.Response[pb.IssueCollabTicketResponse], error)
+	// Version history
+	ListVersions(context.Context, *connect.Request[pb.ListVersionsRequest]) (*connect.Response[pb.ListVersionsResponse], error)
+	RestoreVersion(context.Context, *connect.Request[pb.RestoreVersionRequest]) (*connect.Response[pb.Note], error)
+	// Assets
+	CreateAssetUpload(context.Context, *connect.Request[pb.CreateAssetUploadRequest]) (*connect.Response[pb.CreateAssetUploadResponse], error)
+	CompleteAssetUpload(context.Context, *connect.Request[pb.CompleteAssetUploadRequest]) (*connect.Response[pb.Asset], error)
+	GetAssetUrls(context.Context, *connect.Request[pb.GetAssetUrlsRequest]) (*connect.Response[pb.GetAssetUrlsResponse], error)
 }
 
-// NewNotesServiceClient constructs a client for the notes.NotesService service. By default, it uses
-// the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// NewNotesServiceClient constructs a client for the notes.v1.NotesService service. By default, it
+// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
 // uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
 // connect.WithGRPCWeb() options.
 //
@@ -93,40 +128,88 @@ func NewNotesServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(notesServiceMethods.ByName("GetNote")),
 			connect.WithClientOptions(opts...),
 		),
-		listWorkspaceNotes: connect.NewClient[pb.ListWorkspaceNotesRequest, pb.ListWorkspaceNotesResponse](
+		listNotes: connect.NewClient[pb.ListNotesRequest, pb.ListNotesResponse](
 			httpClient,
-			baseURL+NotesServiceListWorkspaceNotesProcedure,
-			connect.WithSchema(notesServiceMethods.ByName("ListWorkspaceNotes")),
+			baseURL+NotesServiceListNotesProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("ListNotes")),
 			connect.WithClientOptions(opts...),
 		),
-		appendNoteUpdate: connect.NewClient[pb.AppendNoteUpdateRequest, emptypb.Empty](
+		updateNote: connect.NewClient[pb.UpdateNoteRequest, pb.Note](
 			httpClient,
-			baseURL+NotesServiceAppendNoteUpdateProcedure,
-			connect.WithSchema(notesServiceMethods.ByName("AppendNoteUpdate")),
+			baseURL+NotesServiceUpdateNoteProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("UpdateNote")),
 			connect.WithClientOptions(opts...),
 		),
-		generateAssetUploadUrl: connect.NewClient[pb.GenerateAssetUploadUrlRequest, pb.PresignedUrlResponse](
+		archiveNote: connect.NewClient[pb.ArchiveNoteRequest, pb.Note](
 			httpClient,
-			baseURL+NotesServiceGenerateAssetUploadUrlProcedure,
-			connect.WithSchema(notesServiceMethods.ByName("GenerateAssetUploadUrl")),
+			baseURL+NotesServiceArchiveNoteProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("ArchiveNote")),
 			connect.WithClientOptions(opts...),
 		),
-		registerNoteAsset: connect.NewClient[pb.RegisterNoteAssetRequest, pb.RegisterAssetResponse](
+		restoreNote: connect.NewClient[pb.RestoreNoteRequest, pb.Note](
 			httpClient,
-			baseURL+NotesServiceRegisterNoteAssetProcedure,
-			connect.WithSchema(notesServiceMethods.ByName("RegisterNoteAsset")),
+			baseURL+NotesServiceRestoreNoteProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("RestoreNote")),
 			connect.WithClientOptions(opts...),
 		),
-		getAssetDownloadUrl: connect.NewClient[pb.GetAssetDownloadUrlRequest, pb.AssetDownloadUrlResponse](
+		deleteNotePermanently: connect.NewClient[pb.DeleteNotePermanentlyRequest, emptypb.Empty](
 			httpClient,
-			baseURL+NotesServiceGetAssetDownloadUrlProcedure,
-			connect.WithSchema(notesServiceMethods.ByName("GetAssetDownloadUrl")),
+			baseURL+NotesServiceDeleteNotePermanentlyProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("DeleteNotePermanently")),
 			connect.WithClientOptions(opts...),
 		),
-		getNoteBySlug: connect.NewClient[pb.GetNoteBySlugRequest, pb.GetNoteBySlugResponse](
+		watchWorkspace: connect.NewClient[pb.WatchWorkspaceRequest, pb.NoteEvent](
 			httpClient,
-			baseURL+NotesServiceGetNoteBySlugProcedure,
-			connect.WithSchema(notesServiceMethods.ByName("GetNoteBySlug")),
+			baseURL+NotesServiceWatchWorkspaceProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("WatchWorkspace")),
+			connect.WithClientOptions(opts...),
+		),
+		claimMigration: connect.NewClient[pb.ClaimMigrationRequest, pb.ClaimMigrationResponse](
+			httpClient,
+			baseURL+NotesServiceClaimMigrationProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("ClaimMigration")),
+			connect.WithClientOptions(opts...),
+		),
+		completeMigration: connect.NewClient[pb.CompleteMigrationRequest, emptypb.Empty](
+			httpClient,
+			baseURL+NotesServiceCompleteMigrationProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("CompleteMigration")),
+			connect.WithClientOptions(opts...),
+		),
+		issueCollabTicket: connect.NewClient[pb.IssueCollabTicketRequest, pb.IssueCollabTicketResponse](
+			httpClient,
+			baseURL+NotesServiceIssueCollabTicketProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("IssueCollabTicket")),
+			connect.WithClientOptions(opts...),
+		),
+		listVersions: connect.NewClient[pb.ListVersionsRequest, pb.ListVersionsResponse](
+			httpClient,
+			baseURL+NotesServiceListVersionsProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("ListVersions")),
+			connect.WithClientOptions(opts...),
+		),
+		restoreVersion: connect.NewClient[pb.RestoreVersionRequest, pb.Note](
+			httpClient,
+			baseURL+NotesServiceRestoreVersionProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("RestoreVersion")),
+			connect.WithClientOptions(opts...),
+		),
+		createAssetUpload: connect.NewClient[pb.CreateAssetUploadRequest, pb.CreateAssetUploadResponse](
+			httpClient,
+			baseURL+NotesServiceCreateAssetUploadProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("CreateAssetUpload")),
+			connect.WithClientOptions(opts...),
+		),
+		completeAssetUpload: connect.NewClient[pb.CompleteAssetUploadRequest, pb.Asset](
+			httpClient,
+			baseURL+NotesServiceCompleteAssetUploadProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("CompleteAssetUpload")),
+			connect.WithClientOptions(opts...),
+		),
+		getAssetUrls: connect.NewClient[pb.GetAssetUrlsRequest, pb.GetAssetUrlsResponse](
+			httpClient,
+			baseURL+NotesServiceGetAssetUrlsProcedure,
+			connect.WithSchema(notesServiceMethods.ByName("GetAssetUrls")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -134,66 +217,127 @@ func NewNotesServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 
 // notesServiceClient implements NotesServiceClient.
 type notesServiceClient struct {
-	createNote             *connect.Client[pb.CreateNoteRequest, pb.Note]
-	getNote                *connect.Client[pb.GetNoteRequest, pb.Note]
-	listWorkspaceNotes     *connect.Client[pb.ListWorkspaceNotesRequest, pb.ListWorkspaceNotesResponse]
-	appendNoteUpdate       *connect.Client[pb.AppendNoteUpdateRequest, emptypb.Empty]
-	generateAssetUploadUrl *connect.Client[pb.GenerateAssetUploadUrlRequest, pb.PresignedUrlResponse]
-	registerNoteAsset      *connect.Client[pb.RegisterNoteAssetRequest, pb.RegisterAssetResponse]
-	getAssetDownloadUrl    *connect.Client[pb.GetAssetDownloadUrlRequest, pb.AssetDownloadUrlResponse]
-	getNoteBySlug          *connect.Client[pb.GetNoteBySlugRequest, pb.GetNoteBySlugResponse]
+	createNote            *connect.Client[pb.CreateNoteRequest, pb.Note]
+	getNote               *connect.Client[pb.GetNoteRequest, pb.Note]
+	listNotes             *connect.Client[pb.ListNotesRequest, pb.ListNotesResponse]
+	updateNote            *connect.Client[pb.UpdateNoteRequest, pb.Note]
+	archiveNote           *connect.Client[pb.ArchiveNoteRequest, pb.Note]
+	restoreNote           *connect.Client[pb.RestoreNoteRequest, pb.Note]
+	deleteNotePermanently *connect.Client[pb.DeleteNotePermanentlyRequest, emptypb.Empty]
+	watchWorkspace        *connect.Client[pb.WatchWorkspaceRequest, pb.NoteEvent]
+	claimMigration        *connect.Client[pb.ClaimMigrationRequest, pb.ClaimMigrationResponse]
+	completeMigration     *connect.Client[pb.CompleteMigrationRequest, emptypb.Empty]
+	issueCollabTicket     *connect.Client[pb.IssueCollabTicketRequest, pb.IssueCollabTicketResponse]
+	listVersions          *connect.Client[pb.ListVersionsRequest, pb.ListVersionsResponse]
+	restoreVersion        *connect.Client[pb.RestoreVersionRequest, pb.Note]
+	createAssetUpload     *connect.Client[pb.CreateAssetUploadRequest, pb.CreateAssetUploadResponse]
+	completeAssetUpload   *connect.Client[pb.CompleteAssetUploadRequest, pb.Asset]
+	getAssetUrls          *connect.Client[pb.GetAssetUrlsRequest, pb.GetAssetUrlsResponse]
 }
 
-// CreateNote calls notes.NotesService.CreateNote.
+// CreateNote calls notes.v1.NotesService.CreateNote.
 func (c *notesServiceClient) CreateNote(ctx context.Context, req *connect.Request[pb.CreateNoteRequest]) (*connect.Response[pb.Note], error) {
 	return c.createNote.CallUnary(ctx, req)
 }
 
-// GetNote calls notes.NotesService.GetNote.
+// GetNote calls notes.v1.NotesService.GetNote.
 func (c *notesServiceClient) GetNote(ctx context.Context, req *connect.Request[pb.GetNoteRequest]) (*connect.Response[pb.Note], error) {
 	return c.getNote.CallUnary(ctx, req)
 }
 
-// ListWorkspaceNotes calls notes.NotesService.ListWorkspaceNotes.
-func (c *notesServiceClient) ListWorkspaceNotes(ctx context.Context, req *connect.Request[pb.ListWorkspaceNotesRequest]) (*connect.Response[pb.ListWorkspaceNotesResponse], error) {
-	return c.listWorkspaceNotes.CallUnary(ctx, req)
+// ListNotes calls notes.v1.NotesService.ListNotes.
+func (c *notesServiceClient) ListNotes(ctx context.Context, req *connect.Request[pb.ListNotesRequest]) (*connect.Response[pb.ListNotesResponse], error) {
+	return c.listNotes.CallUnary(ctx, req)
 }
 
-// AppendNoteUpdate calls notes.NotesService.AppendNoteUpdate.
-func (c *notesServiceClient) AppendNoteUpdate(ctx context.Context, req *connect.Request[pb.AppendNoteUpdateRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.appendNoteUpdate.CallUnary(ctx, req)
+// UpdateNote calls notes.v1.NotesService.UpdateNote.
+func (c *notesServiceClient) UpdateNote(ctx context.Context, req *connect.Request[pb.UpdateNoteRequest]) (*connect.Response[pb.Note], error) {
+	return c.updateNote.CallUnary(ctx, req)
 }
 
-// GenerateAssetUploadUrl calls notes.NotesService.GenerateAssetUploadUrl.
-func (c *notesServiceClient) GenerateAssetUploadUrl(ctx context.Context, req *connect.Request[pb.GenerateAssetUploadUrlRequest]) (*connect.Response[pb.PresignedUrlResponse], error) {
-	return c.generateAssetUploadUrl.CallUnary(ctx, req)
+// ArchiveNote calls notes.v1.NotesService.ArchiveNote.
+func (c *notesServiceClient) ArchiveNote(ctx context.Context, req *connect.Request[pb.ArchiveNoteRequest]) (*connect.Response[pb.Note], error) {
+	return c.archiveNote.CallUnary(ctx, req)
 }
 
-// RegisterNoteAsset calls notes.NotesService.RegisterNoteAsset.
-func (c *notesServiceClient) RegisterNoteAsset(ctx context.Context, req *connect.Request[pb.RegisterNoteAssetRequest]) (*connect.Response[pb.RegisterAssetResponse], error) {
-	return c.registerNoteAsset.CallUnary(ctx, req)
+// RestoreNote calls notes.v1.NotesService.RestoreNote.
+func (c *notesServiceClient) RestoreNote(ctx context.Context, req *connect.Request[pb.RestoreNoteRequest]) (*connect.Response[pb.Note], error) {
+	return c.restoreNote.CallUnary(ctx, req)
 }
 
-// GetAssetDownloadUrl calls notes.NotesService.GetAssetDownloadUrl.
-func (c *notesServiceClient) GetAssetDownloadUrl(ctx context.Context, req *connect.Request[pb.GetAssetDownloadUrlRequest]) (*connect.Response[pb.AssetDownloadUrlResponse], error) {
-	return c.getAssetDownloadUrl.CallUnary(ctx, req)
+// DeleteNotePermanently calls notes.v1.NotesService.DeleteNotePermanently.
+func (c *notesServiceClient) DeleteNotePermanently(ctx context.Context, req *connect.Request[pb.DeleteNotePermanentlyRequest]) (*connect.Response[emptypb.Empty], error) {
+	return c.deleteNotePermanently.CallUnary(ctx, req)
 }
 
-// GetNoteBySlug calls notes.NotesService.GetNoteBySlug.
-func (c *notesServiceClient) GetNoteBySlug(ctx context.Context, req *connect.Request[pb.GetNoteBySlugRequest]) (*connect.Response[pb.GetNoteBySlugResponse], error) {
-	return c.getNoteBySlug.CallUnary(ctx, req)
+// WatchWorkspace calls notes.v1.NotesService.WatchWorkspace.
+func (c *notesServiceClient) WatchWorkspace(ctx context.Context, req *connect.Request[pb.WatchWorkspaceRequest]) (*connect.ServerStreamForClient[pb.NoteEvent], error) {
+	return c.watchWorkspace.CallServerStream(ctx, req)
 }
 
-// NotesServiceHandler is an implementation of the notes.NotesService service.
+// ClaimMigration calls notes.v1.NotesService.ClaimMigration.
+func (c *notesServiceClient) ClaimMigration(ctx context.Context, req *connect.Request[pb.ClaimMigrationRequest]) (*connect.Response[pb.ClaimMigrationResponse], error) {
+	return c.claimMigration.CallUnary(ctx, req)
+}
+
+// CompleteMigration calls notes.v1.NotesService.CompleteMigration.
+func (c *notesServiceClient) CompleteMigration(ctx context.Context, req *connect.Request[pb.CompleteMigrationRequest]) (*connect.Response[emptypb.Empty], error) {
+	return c.completeMigration.CallUnary(ctx, req)
+}
+
+// IssueCollabTicket calls notes.v1.NotesService.IssueCollabTicket.
+func (c *notesServiceClient) IssueCollabTicket(ctx context.Context, req *connect.Request[pb.IssueCollabTicketRequest]) (*connect.Response[pb.IssueCollabTicketResponse], error) {
+	return c.issueCollabTicket.CallUnary(ctx, req)
+}
+
+// ListVersions calls notes.v1.NotesService.ListVersions.
+func (c *notesServiceClient) ListVersions(ctx context.Context, req *connect.Request[pb.ListVersionsRequest]) (*connect.Response[pb.ListVersionsResponse], error) {
+	return c.listVersions.CallUnary(ctx, req)
+}
+
+// RestoreVersion calls notes.v1.NotesService.RestoreVersion.
+func (c *notesServiceClient) RestoreVersion(ctx context.Context, req *connect.Request[pb.RestoreVersionRequest]) (*connect.Response[pb.Note], error) {
+	return c.restoreVersion.CallUnary(ctx, req)
+}
+
+// CreateAssetUpload calls notes.v1.NotesService.CreateAssetUpload.
+func (c *notesServiceClient) CreateAssetUpload(ctx context.Context, req *connect.Request[pb.CreateAssetUploadRequest]) (*connect.Response[pb.CreateAssetUploadResponse], error) {
+	return c.createAssetUpload.CallUnary(ctx, req)
+}
+
+// CompleteAssetUpload calls notes.v1.NotesService.CompleteAssetUpload.
+func (c *notesServiceClient) CompleteAssetUpload(ctx context.Context, req *connect.Request[pb.CompleteAssetUploadRequest]) (*connect.Response[pb.Asset], error) {
+	return c.completeAssetUpload.CallUnary(ctx, req)
+}
+
+// GetAssetUrls calls notes.v1.NotesService.GetAssetUrls.
+func (c *notesServiceClient) GetAssetUrls(ctx context.Context, req *connect.Request[pb.GetAssetUrlsRequest]) (*connect.Response[pb.GetAssetUrlsResponse], error) {
+	return c.getAssetUrls.CallUnary(ctx, req)
+}
+
+// NotesServiceHandler is an implementation of the notes.v1.NotesService service.
 type NotesServiceHandler interface {
+	// Metadata
 	CreateNote(context.Context, *connect.Request[pb.CreateNoteRequest]) (*connect.Response[pb.Note], error)
 	GetNote(context.Context, *connect.Request[pb.GetNoteRequest]) (*connect.Response[pb.Note], error)
-	ListWorkspaceNotes(context.Context, *connect.Request[pb.ListWorkspaceNotesRequest]) (*connect.Response[pb.ListWorkspaceNotesResponse], error)
-	AppendNoteUpdate(context.Context, *connect.Request[pb.AppendNoteUpdateRequest]) (*connect.Response[emptypb.Empty], error)
-	GenerateAssetUploadUrl(context.Context, *connect.Request[pb.GenerateAssetUploadUrlRequest]) (*connect.Response[pb.PresignedUrlResponse], error)
-	RegisterNoteAsset(context.Context, *connect.Request[pb.RegisterNoteAssetRequest]) (*connect.Response[pb.RegisterAssetResponse], error)
-	GetAssetDownloadUrl(context.Context, *connect.Request[pb.GetAssetDownloadUrlRequest]) (*connect.Response[pb.AssetDownloadUrlResponse], error)
-	GetNoteBySlug(context.Context, *connect.Request[pb.GetNoteBySlugRequest]) (*connect.Response[pb.GetNoteBySlugResponse], error)
+	ListNotes(context.Context, *connect.Request[pb.ListNotesRequest]) (*connect.Response[pb.ListNotesResponse], error)
+	UpdateNote(context.Context, *connect.Request[pb.UpdateNoteRequest]) (*connect.Response[pb.Note], error)
+	ArchiveNote(context.Context, *connect.Request[pb.ArchiveNoteRequest]) (*connect.Response[pb.Note], error)
+	RestoreNote(context.Context, *connect.Request[pb.RestoreNoteRequest]) (*connect.Response[pb.Note], error)
+	DeleteNotePermanently(context.Context, *connect.Request[pb.DeleteNotePermanentlyRequest]) (*connect.Response[emptypb.Empty], error)
+	WatchWorkspace(context.Context, *connect.Request[pb.WatchWorkspaceRequest], *connect.ServerStream[pb.NoteEvent]) error
+	// Migration
+	ClaimMigration(context.Context, *connect.Request[pb.ClaimMigrationRequest]) (*connect.Response[pb.ClaimMigrationResponse], error)
+	CompleteMigration(context.Context, *connect.Request[pb.CompleteMigrationRequest]) (*connect.Response[emptypb.Empty], error)
+	// Collaboration
+	IssueCollabTicket(context.Context, *connect.Request[pb.IssueCollabTicketRequest]) (*connect.Response[pb.IssueCollabTicketResponse], error)
+	// Version history
+	ListVersions(context.Context, *connect.Request[pb.ListVersionsRequest]) (*connect.Response[pb.ListVersionsResponse], error)
+	RestoreVersion(context.Context, *connect.Request[pb.RestoreVersionRequest]) (*connect.Response[pb.Note], error)
+	// Assets
+	CreateAssetUpload(context.Context, *connect.Request[pb.CreateAssetUploadRequest]) (*connect.Response[pb.CreateAssetUploadResponse], error)
+	CompleteAssetUpload(context.Context, *connect.Request[pb.CompleteAssetUploadRequest]) (*connect.Response[pb.Asset], error)
+	GetAssetUrls(context.Context, *connect.Request[pb.GetAssetUrlsRequest]) (*connect.Response[pb.GetAssetUrlsResponse], error)
 }
 
 // NewNotesServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -215,60 +359,124 @@ func NewNotesServiceHandler(svc NotesServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(notesServiceMethods.ByName("GetNote")),
 		connect.WithHandlerOptions(opts...),
 	)
-	notesServiceListWorkspaceNotesHandler := connect.NewUnaryHandler(
-		NotesServiceListWorkspaceNotesProcedure,
-		svc.ListWorkspaceNotes,
-		connect.WithSchema(notesServiceMethods.ByName("ListWorkspaceNotes")),
+	notesServiceListNotesHandler := connect.NewUnaryHandler(
+		NotesServiceListNotesProcedure,
+		svc.ListNotes,
+		connect.WithSchema(notesServiceMethods.ByName("ListNotes")),
 		connect.WithHandlerOptions(opts...),
 	)
-	notesServiceAppendNoteUpdateHandler := connect.NewUnaryHandler(
-		NotesServiceAppendNoteUpdateProcedure,
-		svc.AppendNoteUpdate,
-		connect.WithSchema(notesServiceMethods.ByName("AppendNoteUpdate")),
+	notesServiceUpdateNoteHandler := connect.NewUnaryHandler(
+		NotesServiceUpdateNoteProcedure,
+		svc.UpdateNote,
+		connect.WithSchema(notesServiceMethods.ByName("UpdateNote")),
 		connect.WithHandlerOptions(opts...),
 	)
-	notesServiceGenerateAssetUploadUrlHandler := connect.NewUnaryHandler(
-		NotesServiceGenerateAssetUploadUrlProcedure,
-		svc.GenerateAssetUploadUrl,
-		connect.WithSchema(notesServiceMethods.ByName("GenerateAssetUploadUrl")),
+	notesServiceArchiveNoteHandler := connect.NewUnaryHandler(
+		NotesServiceArchiveNoteProcedure,
+		svc.ArchiveNote,
+		connect.WithSchema(notesServiceMethods.ByName("ArchiveNote")),
 		connect.WithHandlerOptions(opts...),
 	)
-	notesServiceRegisterNoteAssetHandler := connect.NewUnaryHandler(
-		NotesServiceRegisterNoteAssetProcedure,
-		svc.RegisterNoteAsset,
-		connect.WithSchema(notesServiceMethods.ByName("RegisterNoteAsset")),
+	notesServiceRestoreNoteHandler := connect.NewUnaryHandler(
+		NotesServiceRestoreNoteProcedure,
+		svc.RestoreNote,
+		connect.WithSchema(notesServiceMethods.ByName("RestoreNote")),
 		connect.WithHandlerOptions(opts...),
 	)
-	notesServiceGetAssetDownloadUrlHandler := connect.NewUnaryHandler(
-		NotesServiceGetAssetDownloadUrlProcedure,
-		svc.GetAssetDownloadUrl,
-		connect.WithSchema(notesServiceMethods.ByName("GetAssetDownloadUrl")),
+	notesServiceDeleteNotePermanentlyHandler := connect.NewUnaryHandler(
+		NotesServiceDeleteNotePermanentlyProcedure,
+		svc.DeleteNotePermanently,
+		connect.WithSchema(notesServiceMethods.ByName("DeleteNotePermanently")),
 		connect.WithHandlerOptions(opts...),
 	)
-	notesServiceGetNoteBySlugHandler := connect.NewUnaryHandler(
-		NotesServiceGetNoteBySlugProcedure,
-		svc.GetNoteBySlug,
-		connect.WithSchema(notesServiceMethods.ByName("GetNoteBySlug")),
+	notesServiceWatchWorkspaceHandler := connect.NewServerStreamHandler(
+		NotesServiceWatchWorkspaceProcedure,
+		svc.WatchWorkspace,
+		connect.WithSchema(notesServiceMethods.ByName("WatchWorkspace")),
 		connect.WithHandlerOptions(opts...),
 	)
-	return "/notes.NotesService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	notesServiceClaimMigrationHandler := connect.NewUnaryHandler(
+		NotesServiceClaimMigrationProcedure,
+		svc.ClaimMigration,
+		connect.WithSchema(notesServiceMethods.ByName("ClaimMigration")),
+		connect.WithHandlerOptions(opts...),
+	)
+	notesServiceCompleteMigrationHandler := connect.NewUnaryHandler(
+		NotesServiceCompleteMigrationProcedure,
+		svc.CompleteMigration,
+		connect.WithSchema(notesServiceMethods.ByName("CompleteMigration")),
+		connect.WithHandlerOptions(opts...),
+	)
+	notesServiceIssueCollabTicketHandler := connect.NewUnaryHandler(
+		NotesServiceIssueCollabTicketProcedure,
+		svc.IssueCollabTicket,
+		connect.WithSchema(notesServiceMethods.ByName("IssueCollabTicket")),
+		connect.WithHandlerOptions(opts...),
+	)
+	notesServiceListVersionsHandler := connect.NewUnaryHandler(
+		NotesServiceListVersionsProcedure,
+		svc.ListVersions,
+		connect.WithSchema(notesServiceMethods.ByName("ListVersions")),
+		connect.WithHandlerOptions(opts...),
+	)
+	notesServiceRestoreVersionHandler := connect.NewUnaryHandler(
+		NotesServiceRestoreVersionProcedure,
+		svc.RestoreVersion,
+		connect.WithSchema(notesServiceMethods.ByName("RestoreVersion")),
+		connect.WithHandlerOptions(opts...),
+	)
+	notesServiceCreateAssetUploadHandler := connect.NewUnaryHandler(
+		NotesServiceCreateAssetUploadProcedure,
+		svc.CreateAssetUpload,
+		connect.WithSchema(notesServiceMethods.ByName("CreateAssetUpload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	notesServiceCompleteAssetUploadHandler := connect.NewUnaryHandler(
+		NotesServiceCompleteAssetUploadProcedure,
+		svc.CompleteAssetUpload,
+		connect.WithSchema(notesServiceMethods.ByName("CompleteAssetUpload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	notesServiceGetAssetUrlsHandler := connect.NewUnaryHandler(
+		NotesServiceGetAssetUrlsProcedure,
+		svc.GetAssetUrls,
+		connect.WithSchema(notesServiceMethods.ByName("GetAssetUrls")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/notes.v1.NotesService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NotesServiceCreateNoteProcedure:
 			notesServiceCreateNoteHandler.ServeHTTP(w, r)
 		case NotesServiceGetNoteProcedure:
 			notesServiceGetNoteHandler.ServeHTTP(w, r)
-		case NotesServiceListWorkspaceNotesProcedure:
-			notesServiceListWorkspaceNotesHandler.ServeHTTP(w, r)
-		case NotesServiceAppendNoteUpdateProcedure:
-			notesServiceAppendNoteUpdateHandler.ServeHTTP(w, r)
-		case NotesServiceGenerateAssetUploadUrlProcedure:
-			notesServiceGenerateAssetUploadUrlHandler.ServeHTTP(w, r)
-		case NotesServiceRegisterNoteAssetProcedure:
-			notesServiceRegisterNoteAssetHandler.ServeHTTP(w, r)
-		case NotesServiceGetAssetDownloadUrlProcedure:
-			notesServiceGetAssetDownloadUrlHandler.ServeHTTP(w, r)
-		case NotesServiceGetNoteBySlugProcedure:
-			notesServiceGetNoteBySlugHandler.ServeHTTP(w, r)
+		case NotesServiceListNotesProcedure:
+			notesServiceListNotesHandler.ServeHTTP(w, r)
+		case NotesServiceUpdateNoteProcedure:
+			notesServiceUpdateNoteHandler.ServeHTTP(w, r)
+		case NotesServiceArchiveNoteProcedure:
+			notesServiceArchiveNoteHandler.ServeHTTP(w, r)
+		case NotesServiceRestoreNoteProcedure:
+			notesServiceRestoreNoteHandler.ServeHTTP(w, r)
+		case NotesServiceDeleteNotePermanentlyProcedure:
+			notesServiceDeleteNotePermanentlyHandler.ServeHTTP(w, r)
+		case NotesServiceWatchWorkspaceProcedure:
+			notesServiceWatchWorkspaceHandler.ServeHTTP(w, r)
+		case NotesServiceClaimMigrationProcedure:
+			notesServiceClaimMigrationHandler.ServeHTTP(w, r)
+		case NotesServiceCompleteMigrationProcedure:
+			notesServiceCompleteMigrationHandler.ServeHTTP(w, r)
+		case NotesServiceIssueCollabTicketProcedure:
+			notesServiceIssueCollabTicketHandler.ServeHTTP(w, r)
+		case NotesServiceListVersionsProcedure:
+			notesServiceListVersionsHandler.ServeHTTP(w, r)
+		case NotesServiceRestoreVersionProcedure:
+			notesServiceRestoreVersionHandler.ServeHTTP(w, r)
+		case NotesServiceCreateAssetUploadProcedure:
+			notesServiceCreateAssetUploadHandler.ServeHTTP(w, r)
+		case NotesServiceCompleteAssetUploadProcedure:
+			notesServiceCompleteAssetUploadHandler.ServeHTTP(w, r)
+		case NotesServiceGetAssetUrlsProcedure:
+			notesServiceGetAssetUrlsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -279,33 +487,65 @@ func NewNotesServiceHandler(svc NotesServiceHandler, opts ...connect.HandlerOpti
 type UnimplementedNotesServiceHandler struct{}
 
 func (UnimplementedNotesServiceHandler) CreateNote(context.Context, *connect.Request[pb.CreateNoteRequest]) (*connect.Response[pb.Note], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.NotesService.CreateNote is not implemented"))
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.CreateNote is not implemented"))
 }
 
 func (UnimplementedNotesServiceHandler) GetNote(context.Context, *connect.Request[pb.GetNoteRequest]) (*connect.Response[pb.Note], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.NotesService.GetNote is not implemented"))
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.GetNote is not implemented"))
 }
 
-func (UnimplementedNotesServiceHandler) ListWorkspaceNotes(context.Context, *connect.Request[pb.ListWorkspaceNotesRequest]) (*connect.Response[pb.ListWorkspaceNotesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.NotesService.ListWorkspaceNotes is not implemented"))
+func (UnimplementedNotesServiceHandler) ListNotes(context.Context, *connect.Request[pb.ListNotesRequest]) (*connect.Response[pb.ListNotesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.ListNotes is not implemented"))
 }
 
-func (UnimplementedNotesServiceHandler) AppendNoteUpdate(context.Context, *connect.Request[pb.AppendNoteUpdateRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.NotesService.AppendNoteUpdate is not implemented"))
+func (UnimplementedNotesServiceHandler) UpdateNote(context.Context, *connect.Request[pb.UpdateNoteRequest]) (*connect.Response[pb.Note], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.UpdateNote is not implemented"))
 }
 
-func (UnimplementedNotesServiceHandler) GenerateAssetUploadUrl(context.Context, *connect.Request[pb.GenerateAssetUploadUrlRequest]) (*connect.Response[pb.PresignedUrlResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.NotesService.GenerateAssetUploadUrl is not implemented"))
+func (UnimplementedNotesServiceHandler) ArchiveNote(context.Context, *connect.Request[pb.ArchiveNoteRequest]) (*connect.Response[pb.Note], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.ArchiveNote is not implemented"))
 }
 
-func (UnimplementedNotesServiceHandler) RegisterNoteAsset(context.Context, *connect.Request[pb.RegisterNoteAssetRequest]) (*connect.Response[pb.RegisterAssetResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.NotesService.RegisterNoteAsset is not implemented"))
+func (UnimplementedNotesServiceHandler) RestoreNote(context.Context, *connect.Request[pb.RestoreNoteRequest]) (*connect.Response[pb.Note], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.RestoreNote is not implemented"))
 }
 
-func (UnimplementedNotesServiceHandler) GetAssetDownloadUrl(context.Context, *connect.Request[pb.GetAssetDownloadUrlRequest]) (*connect.Response[pb.AssetDownloadUrlResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.NotesService.GetAssetDownloadUrl is not implemented"))
+func (UnimplementedNotesServiceHandler) DeleteNotePermanently(context.Context, *connect.Request[pb.DeleteNotePermanentlyRequest]) (*connect.Response[emptypb.Empty], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.DeleteNotePermanently is not implemented"))
 }
 
-func (UnimplementedNotesServiceHandler) GetNoteBySlug(context.Context, *connect.Request[pb.GetNoteBySlugRequest]) (*connect.Response[pb.GetNoteBySlugResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.NotesService.GetNoteBySlug is not implemented"))
+func (UnimplementedNotesServiceHandler) WatchWorkspace(context.Context, *connect.Request[pb.WatchWorkspaceRequest], *connect.ServerStream[pb.NoteEvent]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.WatchWorkspace is not implemented"))
+}
+
+func (UnimplementedNotesServiceHandler) ClaimMigration(context.Context, *connect.Request[pb.ClaimMigrationRequest]) (*connect.Response[pb.ClaimMigrationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.ClaimMigration is not implemented"))
+}
+
+func (UnimplementedNotesServiceHandler) CompleteMigration(context.Context, *connect.Request[pb.CompleteMigrationRequest]) (*connect.Response[emptypb.Empty], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.CompleteMigration is not implemented"))
+}
+
+func (UnimplementedNotesServiceHandler) IssueCollabTicket(context.Context, *connect.Request[pb.IssueCollabTicketRequest]) (*connect.Response[pb.IssueCollabTicketResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.IssueCollabTicket is not implemented"))
+}
+
+func (UnimplementedNotesServiceHandler) ListVersions(context.Context, *connect.Request[pb.ListVersionsRequest]) (*connect.Response[pb.ListVersionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.ListVersions is not implemented"))
+}
+
+func (UnimplementedNotesServiceHandler) RestoreVersion(context.Context, *connect.Request[pb.RestoreVersionRequest]) (*connect.Response[pb.Note], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.RestoreVersion is not implemented"))
+}
+
+func (UnimplementedNotesServiceHandler) CreateAssetUpload(context.Context, *connect.Request[pb.CreateAssetUploadRequest]) (*connect.Response[pb.CreateAssetUploadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.CreateAssetUpload is not implemented"))
+}
+
+func (UnimplementedNotesServiceHandler) CompleteAssetUpload(context.Context, *connect.Request[pb.CompleteAssetUploadRequest]) (*connect.Response[pb.Asset], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.CompleteAssetUpload is not implemented"))
+}
+
+func (UnimplementedNotesServiceHandler) GetAssetUrls(context.Context, *connect.Request[pb.GetAssetUrlsRequest]) (*connect.Response[pb.GetAssetUrlsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("notes.v1.NotesService.GetAssetUrls is not implemented"))
 }

@@ -23,6 +23,10 @@ dist/
 *.so
 *.dylib
 
+# Packages
+/packages/**/dist/
+node_modules/
+
 ref.txt
 
 # Go

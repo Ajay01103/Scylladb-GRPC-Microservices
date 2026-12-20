@@ -2,7 +2,6 @@
 
 import { getServerAccessToken } from "@/lib/server-access-token"
 
-const NOTES_RPC_URL = process.env.NOTES_RPC_URL ?? "http://localhost:9092"
 const WHITEBOARD_RPC_URL = process.env.WHITEBOARD_RPC_URL ?? "http://localhost:9093"
 
 async function fetchWsTicket(url: string): Promise<string> {
@@ -30,16 +29,8 @@ async function fetchWsTicket(url: string): Promise<string> {
 }
 
 /**
- * Fetches a short-lived WebSocket ticket for the notes service.
- * Reads the access token from the HttpOnly cookie — never exposes it to JS.
- */
-export async function requestNotesWsTicketAction(): Promise<string> {
-  return fetchWsTicket(`${NOTES_RPC_URL}/ws/ticket`)
-}
-
-/**
  * Fetches a short-lived WebSocket ticket for the whiteboard service.
- * Reads the access token from the HttpOnly cookie — never exposes it to JS.
+ * Notes collaboration tickets come from the IssueCollabTicket RPC instead.
  */
 export async function requestWhiteboardWsTicketAction(): Promise<string> {
   return fetchWsTicket(`${WHITEBOARD_RPC_URL}/ws/ticket`)
