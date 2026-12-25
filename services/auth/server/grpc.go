@@ -78,8 +78,10 @@ func (s *AuthServer) RefreshToken(ctx context.Context, req *connect.Request[pb.R
 	res, err := s.svc.RefreshToken(ctx, req.Msg.GetRefreshToken())
 	if err != nil {
 		switch err {
-		case service.ErrTokenExpired, service.ErrInvalidToken, service.ErrTokenRevoked, service.ErrTokenReuseDetected, service.ErrRefreshFamilyMissing:
+		case service.ErrTokenExpired, service.ErrInvalidToken, service.ErrTokenRevoked, service.ErrTokenReuseDetected, service.ErrRefreshFamilyMissing, service.ErrReplayDetected, service.ErrSessionNotFound:
 			return nil, connect.NewError(connect.CodeUnauthenticated, err)
+		case service.ErrConcurrentRotation:
+			return nil, connect.NewError(connect.CodeAborted, err)
 		case service.ErrUserNotFound:
 			return nil, connect.NewError(connect.CodeNotFound, err)
 		default:

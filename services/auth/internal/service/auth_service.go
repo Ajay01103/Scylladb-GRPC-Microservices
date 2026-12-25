@@ -118,6 +118,12 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (*Login
 
 // ─── RefreshToken ─────────────────────────────────────────────────────────────
 
+// refreshGraceWindow is the short period after a rotation during which the
+// previous refresh token is treated as a concurrent/duplicate refresh instead
+// of token theft. It prevents benign parallel requests from killing a valid
+// session when several page requests refresh at the same time.
+const refreshGraceWindow = 30 * time.Second
+
 type RefreshResult struct {
 	AccessToken  string
 	RefreshToken string
@@ -143,17 +149,6 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 		if entry, ok := cached.(*CachedSession); ok {
 			sessionGen = entry.Gen
 			minGlobalVer = entry.MinGlobalVer
-			// Verify generation counter (replay protection)
-			if payload.Gen != sessionGen {
-				s.logger.Warn("replay detected: gen mismatch",
-					zap.String("userID", uid),
-					zap.String("sessionID", sid),
-					zap.Int64("expected", sessionGen),
-					zap.Int64("got", payload.Gen),
-				)
-				go s.handleTheftDetected(uid, sid)
-				return nil, ErrReplayDetected
-			}
 			// Check user revocation from cache
 			if payload.GlobalVer < minGlobalVer {
 				s.logger.Info("globally revoked refresh attempt",
@@ -162,6 +157,24 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 					zap.Int("tokenGv", payload.GlobalVer),
 				)
 				return nil, ErrTokenRevoked
+			}
+			// Verify generation counter (replay protection)
+			if payload.Gen != sessionGen {
+				if s.isWithinRefreshGrace(payload.Gen, sessionGen, entry.RotatedAt) {
+					s.logger.Info("concurrent refresh within grace window (cache)",
+						zap.String("userID", uid),
+						zap.String("sessionID", sid),
+					)
+					return s.mintTokensForSession(uid, payload.Email, payload.Name, sid, sessionGen, minGlobalVer)
+				}
+				s.logger.Warn("replay detected: gen mismatch",
+					zap.String("userID", uid),
+					zap.String("sessionID", sid),
+					zap.Int64("expected", sessionGen),
+					zap.Int64("got", payload.Gen),
+				)
+				go s.handleTheftDetected(uid, sid)
+				return nil, ErrReplayDetected
 			}
 			// Cache hit: mint and update cache
 			return s.issueAndUpdateSessionCache(ctx, uid, payload.Email, payload.Name, sid, sessionGen, minGlobalVer)
@@ -176,16 +189,6 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 			zap.String("sessionID", sid),
 		)
 		return nil, ErrSessionNotFound
-	}
-
-	// Verify generation counter
-	if payload.Gen != sessionRec.Gen {
-		s.logger.Warn("replay detected: gen mismatch (from Scylla)",
-			zap.String("userID", uid),
-			zap.String("sessionID", sid),
-		)
-		go s.handleTheftDetected(uid, sid)
-		return nil, ErrReplayDetected
 	}
 
 	// Get user global version
@@ -203,6 +206,23 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 		return nil, ErrTokenRevoked
 	}
 
+	// Verify generation counter
+	if payload.Gen != sessionRec.Gen {
+		if s.isWithinRefreshGrace(payload.Gen, sessionRec.Gen, sessionRec.UpdatedAt) {
+			s.logger.Info("concurrent refresh within grace window (from Scylla)",
+				zap.String("userID", uid),
+				zap.String("sessionID", sid),
+			)
+			return s.mintTokensForSession(uid, payload.Email, payload.Name, sid, sessionRec.Gen, globalVer)
+		}
+		s.logger.Warn("replay detected: gen mismatch (from Scylla)",
+			zap.String("userID", uid),
+			zap.String("sessionID", sid),
+		)
+		go s.handleTheftDetected(uid, sid)
+		return nil, ErrReplayDetected
+	}
+
 	// Atomic CAS update: bump generation
 	newGen := sessionRec.Gen + 1
 	ok, err := s.sessionStore.AtomicBumpGen(ctx, uid, sid, sessionRec.Gen, newGen)
@@ -214,33 +234,31 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 			zap.String("userID", uid),
 			zap.String("sessionID", sid),
 		)
+		// Another request rotated the session while this one was in flight.
+		// Re-read the current generation and treat this as a benign duplicate
+		// if the previous generation is still inside the grace window.
+		latest, latestErr := s.sessionStore.GetSession(ctx, uid, sid)
+		if latestErr == nil && latest != nil && s.isWithinRefreshGrace(payload.Gen, latest.Gen, latest.UpdatedAt) {
+			s.cache.SetWithTTL(
+				tokencache.SessionKey(sid),
+				&CachedSession{Gen: latest.Gen, MinGlobalVer: globalVer, RotatedAt: latest.UpdatedAt},
+				tokencache.SessionStateCost,
+				tokencache.SessionStateTTL,
+			)
+			return s.mintTokensForSession(uid, payload.Email, payload.Name, sid, latest.Gen, globalVer)
+		}
 		return nil, ErrConcurrentRotation
 	}
 
 	// Warm cache with new generation
 	s.cache.SetWithTTL(
 		tokencache.SessionKey(sid),
-		&CachedSession{Gen: newGen, MinGlobalVer: globalVer},
+		&CachedSession{Gen: newGen, MinGlobalVer: globalVer, RotatedAt: time.Now().UTC()},
 		tokencache.SessionStateCost,
 		tokencache.SessionStateTTL,
 	)
 
-	// Mint new token pair
-	newRefreshStr, _, err := s.tokenMaker.CreateSessionRefreshToken(
-		uid, payload.Email, payload.Name, sid, newGen, globalVer, s.cfg.RefreshTokenDuration,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create session refresh token: %w", err)
-	}
-
-	newAccessStr, _, err := s.tokenMaker.CreateSessionAccessToken(
-		uid, payload.Email, payload.Name, sid, newGen, globalVer, s.cfg.AccessTokenDuration,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create session access token: %w", err)
-	}
-
-	return &RefreshResult{AccessToken: newAccessStr, RefreshToken: newRefreshStr}, nil
+	return s.mintTokensForSession(uid, payload.Email, payload.Name, sid, newGen, globalVer)
 }
 
 // ─── Logout ───────────────────────────────────────────────────────────────────
@@ -255,12 +273,19 @@ func (s *AuthService) Logout(ctx context.Context, refreshTokenStr string) error 
 	}
 
 	sid := payload.SessionID.String()
+	uid := payload.UserID.String()
+
+	// Delete the session row from Scylla so the refresh token cannot be used
+	// again. Cache eviction alone is not enough because refresh and validation
+	// fall back to Scylla on a cache miss.
+	if s.sessionStore != nil {
+		if err := s.sessionStore.DeleteSession(ctx, uid, sid); err != nil {
+			return fmt.Errorf("delete session: %w", err)
+		}
+	}
 
 	// Delete session from cache
 	s.cache.Del(tokencache.SessionKey(sid))
-
-	// Delete session from Scylla (TTL will eventually clean it up, but we can accelerate)
-	// For now, we rely on TTL; explicit delete is optional
 
 	return nil
 }
@@ -337,7 +362,7 @@ func (s *AuthService) ValidateToken(ctx context.Context, accessTokenStr string) 
 
 	if cached, ok := s.cache.Get(tokencache.SessionKey(sid)); ok {
 		if entry, ok := cached.(*CachedSession); ok {
-			if payload.Gen != entry.Gen {
+			if payload.Gen != entry.Gen && !s.isWithinRefreshGrace(payload.Gen, entry.Gen, entry.RotatedAt) {
 				return nil, ErrTokenRevoked
 			}
 			if payload.GlobalVer < entry.MinGlobalVer {
@@ -354,7 +379,7 @@ func (s *AuthService) ValidateToken(ctx context.Context, accessTokenStr string) 
 	if sessionRec == nil || time.Now().UTC().After(sessionRec.ExpiresAt) {
 		return nil, ErrTokenRevoked
 	}
-	if payload.Gen != sessionRec.Gen {
+	if payload.Gen != sessionRec.Gen && !s.isWithinRefreshGrace(payload.Gen, sessionRec.Gen, sessionRec.UpdatedAt) {
 		return nil, ErrTokenRevoked
 	}
 
@@ -372,7 +397,7 @@ func (s *AuthService) ValidateToken(ctx context.Context, accessTokenStr string) 
 
 	s.cache.SetWithTTL(
 		tokencache.SessionKey(sid),
-		&CachedSession{Gen: sessionRec.Gen, MinGlobalVer: currentGv},
+		&CachedSession{Gen: sessionRec.Gen, MinGlobalVer: currentGv, RotatedAt: sessionRec.UpdatedAt},
 		tokencache.SessionStateCost,
 		tokencache.SessionStateTTL,
 	)
@@ -399,6 +424,7 @@ func (s *AuthService) GetUserByID(ctx context.Context, userID uuid.UUID) (*repos
 type CachedSession struct {
 	Gen          int64
 	MinGlobalVer int
+	RotatedAt    time.Time
 }
 
 func (s *AuthService) mintSessionTokenPair(ctx context.Context, user repository.User) (accessToken, refreshToken string, err error) {
@@ -447,7 +473,7 @@ func (s *AuthService) mintSessionTokenPair(ctx context.Context, user repository.
 	// Cache the session state
 	s.cache.SetWithTTL(
 		tokencache.SessionKey(sessionID),
-		&CachedSession{Gen: 1, MinGlobalVer: globalVer},
+		&CachedSession{Gen: 1, MinGlobalVer: globalVer, RotatedAt: time.Now().UTC()},
 		tokencache.SessionStateCost,
 		tokencache.SessionStateTTL,
 	)
@@ -472,33 +498,63 @@ func (s *AuthService) issueAndUpdateSessionCache(
 			zap.String("userID", userID),
 			zap.String("sessionID", sessionID),
 		)
+		// Another request rotated the session while this one was in flight.
+		// Re-read the current generation and treat this as a benign duplicate
+		// if the previous generation is still inside the grace window.
+		latest, latestErr := s.sessionStore.GetSession(ctx, userID, sessionID)
+		if latestErr == nil && latest != nil && s.isWithinRefreshGrace(currentGen, latest.Gen, latest.UpdatedAt) {
+			s.cache.SetWithTTL(
+				tokencache.SessionKey(sessionID),
+				&CachedSession{Gen: latest.Gen, MinGlobalVer: currentGv, RotatedAt: latest.UpdatedAt},
+				tokencache.SessionStateCost,
+				tokencache.SessionStateTTL,
+			)
+			return s.mintTokensForSession(userID, email, name, sessionID, latest.Gen, currentGv)
+		}
 		return nil, ErrConcurrentRotation
-	}
-
-	// Mint new tokens
-	newRefreshStr, _, err := s.tokenMaker.CreateSessionRefreshToken(
-		userID, email, name, sessionID, newGen, currentGv, s.cfg.RefreshTokenDuration,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create session refresh token: %w", err)
-	}
-
-	newAccessStr, _, err := s.tokenMaker.CreateSessionAccessToken(
-		userID, email, name, sessionID, newGen, currentGv, s.cfg.AccessTokenDuration,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create session access token: %w", err)
 	}
 
 	// Refresh cache
 	s.cache.SetWithTTL(
 		tokencache.SessionKey(sessionID),
-		&CachedSession{Gen: newGen, MinGlobalVer: currentGv},
+		&CachedSession{Gen: newGen, MinGlobalVer: currentGv, RotatedAt: time.Now().UTC()},
 		tokencache.SessionStateCost,
 		tokencache.SessionStateTTL,
 	)
 
-	return &RefreshResult{AccessToken: newAccessStr, RefreshToken: newRefreshStr}, nil
+	return s.mintTokensForSession(userID, email, name, sessionID, newGen, currentGv)
+}
+
+// isWithinRefreshGrace reports whether tokenGen is the generation that was just
+// replaced by sessionGen and the rotation happened inside the grace window.
+func (s *AuthService) isWithinRefreshGrace(tokenGen, sessionGen int64, rotatedAt time.Time) bool {
+	if tokenGen != sessionGen-1 {
+		return false
+	}
+	if rotatedAt.IsZero() {
+		return false
+	}
+	return time.Since(rotatedAt) <= refreshGraceWindow
+}
+
+// mintTokensForSession mints a new refresh/access token pair for an existing
+// session generation without bumping the generation.
+func (s *AuthService) mintTokensForSession(userID, email, name, sessionID string, gen int64, globalVer int) (*RefreshResult, error) {
+	refreshStr, _, err := s.tokenMaker.CreateSessionRefreshToken(
+		userID, email, name, sessionID, gen, globalVer, s.cfg.RefreshTokenDuration,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session refresh token: %w", err)
+	}
+
+	accessStr, _, err := s.tokenMaker.CreateSessionAccessToken(
+		userID, email, name, sessionID, gen, globalVer, s.cfg.AccessTokenDuration,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session access token: %w", err)
+	}
+
+	return &RefreshResult{AccessToken: accessStr, RefreshToken: refreshStr}, nil
 }
 
 func (s *AuthService) handleTheftDetected(userID, sessionID string) {

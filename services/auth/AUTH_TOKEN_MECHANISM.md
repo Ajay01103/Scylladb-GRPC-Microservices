@@ -190,7 +190,7 @@ That happens when:
 - cache hit path
 - Scylla fallback path
 
-If the generation mismatches, the service returns `ErrReplayDetected` and triggers `handleTheftDetected`.
+If the generation mismatches, the service returns `ErrReplayDetected` and triggers `handleTheftDetected`, with one exception: a token from the generation that was just replaced (`sessionGen - 1`) and rotated less than 30 seconds ago is treated as a benign concurrent refresh. In that case the service mints a new token pair at the current generation without killing the session. This prevents parallel page requests that refresh at the same time from logging the user out.
 
 ### The theft action
 
@@ -229,9 +229,7 @@ Access tokens are not rotated by themselves. They become invalid when the underl
 
 ### Logout
 
-`Logout` verifies the refresh token and clears the session cache entry.
-
-The current code comments note that explicit session deletion in Scylla is optional for this path because TTL will eventually expire the row.
+`Logout` verifies the refresh token, deletes the session row from `user_sessions` in ScyllaDB, and clears the session cache entry. After logout, both the refresh token and the linked access tokens are rejected.
 
 ### LogoutAllDevices
 
